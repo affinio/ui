@@ -193,6 +193,10 @@ export function useDiagramPointerController(controller: DiagramEngineController,
           event.preventDefault()
           interaction.finishPathCreation()
           refresh()
+        } else if ((event.key === "Delete" || event.key === "Backspace") && !isTextEntryTarget(event.target) && controller.scene.value.selection.ids.length > 0) {
+          event.preventDefault()
+          controller.dispatch({ type: "keyboard", command: "delete" })
+          refresh()
         }
       },
     }),
@@ -210,6 +214,11 @@ export function useDiagramPointerController(controller: DiagramEngineController,
     onScopeDispose(api.dispose)
   }
   return api
+}
+
+function isTextEntryTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false
+  return target.matches("input, textarea, select, [contenteditable='true'], [role='textbox']") || target.closest("[contenteditable='true']") !== null
 }
 
 function sameSnapshot(previous: DiagramInteractionSnapshot, next: DiagramInteractionSnapshot): boolean {

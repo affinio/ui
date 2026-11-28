@@ -1,5 +1,13 @@
 # @affino/diagram-vue
 
+## 0.38.0
+
+### Minor Changes
+
+- Added `guideAxis` so ruler orientation and created guide orientation can differ while preserving the legacy default.
+- Added perpendicular world-coordinate measurement, Escape and invalid-release cancellation, and the `cancel-guide` event.
+- Routed Delete and Backspace through the pointer controller's standard Core delete command outside text-entry targets.
+
 ## 0.37.0
 
 ### Minor Changes

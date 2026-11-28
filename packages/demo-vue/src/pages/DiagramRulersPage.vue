@@ -82,8 +82,8 @@ function snapSelectionToGuide() {
     <div class="origin-controls"><label>X origin <input v-model.number="originX" type="number"></label><label>Y origin <input v-model.number="originY" type="number"></label><span>Cursor: {{ cursor ? `${cursor.x.toFixed(1)}, ${cursor.y.toFixed(1)}` : "outside canvas" }}</span></div>
     <div class="ruler-layout">
       <div class="corner">{{ unit }}</div>
-      <DiagramRuler axis="x" :viewport="view" :unit="unit" :origin="originX" label="Horizontal ruler" @create-guide="createGuide" @guide-preview="previewGuide" />
-      <DiagramRuler axis="y" :viewport="view" :unit="unit" :origin="originY" label="Vertical ruler" @create-guide="createGuide" @guide-preview="previewGuide" />
+      <DiagramRuler axis="x" guide-axis="y" :viewport="view" :unit="unit" :origin="originX" label="Horizontal ruler" @create-guide="createGuide" @guide-preview="previewGuide" />
+      <DiagramRuler axis="y" guide-axis="x" :viewport="view" :unit="unit" :origin="originY" label="Vertical ruler" @create-guide="createGuide" @guide-preview="previewGuide" />
       <div ref="stageContainer" class="stage-wrap">
       <svg ref="stage" class="stage" :viewBox="viewBox" preserveAspectRatio="none" role="application" aria-label="Diagram canvas" @pointermove="updateCursor" @pointerleave="cursor = null">
         <rect :x="view.x" :y="view.y" :width="view.width" :height="view.height" fill="#fff" />

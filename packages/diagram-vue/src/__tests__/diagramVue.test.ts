@@ -60,24 +60,35 @@ describe("diagram-vue", () => {
     container.remove()
   })
 
-  it("captures ruler drags, maps axes, updates the coordinate label, and clears on cancellation", async () => {
+  it("captures perpendicular ruler drags, maps guide axes, updates labels, and cancels without creation", async () => {
     const viewport = { x: 10, y: 20, width: 200, height: 160, zoom: 2 }
     const preview = ref<{ axis: "x" | "y"; position: number } | null>(null)
-    const created = vi.fn()
+    const controller = useDiagramEngine()
+    let guideId = 0
+    const created = vi.fn((axis: "x" | "y", position: number) => controller.dispatch({ type: "createGuide", guide: { id: `ruler-${++guideId}`, axis, position } }))
+    const cancelled = vi.fn()
     const captured = vi.fn()
     const released = vi.fn()
+    const previewEvents: Array<readonly ["x" | "y", number | null]> = []
+    const updatePreview = (axis: "x" | "y", position: number | null) => {
+      previewEvents.push([axis, position])
+      preview.value = position === null ? null : { axis, position }
+    }
     const mount = document.createElement("div")
     document.body.append(mount)
     const app = createApp({ render: () => h("svg", [
-      h(DiagramRuler, { axis: "x", viewport, unit: "mm", worldUnitsPerUnit: 1,
-        onGuidePreview: (axis: "x" | "y", position: number | null) => { preview.value = position === null ? null : { axis, position } },
+      h(DiagramRuler, { axis: "x", guideAxis: "y", viewport, unit: "mm", worldUnitsPerUnit: 1,
+        onGuidePreview: updatePreview,
         onCreateGuide: created,
+        onCancelGuide: cancelled,
       }),
-      h(DiagramRuler, { axis: "y", viewport, unit: "mm", worldUnitsPerUnit: 1,
-        onGuidePreview: (axis: "x" | "y", position: number | null) => { preview.value = position === null ? null : { axis, position } },
+      h(DiagramRuler, { axis: "y", guideAxis: "x", viewport, unit: "mm", worldUnitsPerUnit: 1,
+        onGuidePreview: updatePreview,
         onCreateGuide: created,
+        onCancelGuide: cancelled,
       }),
-      h(DiagramGuidePreview, { axis: preview.value?.axis ?? null, position: preview.value?.position ?? null, extent: { x: 10, y: 20, width: 200, height: 160 }, unit: "mm", worldUnitsPerUnit: 1 }),
+      h(DiagramRuler, { axis: "x", viewport, unit: "mm", worldUnitsPerUnit: 1, label: "legacy ruler", onCreateGuide: created }),
+      h(DiagramGuidePreview, { axis: preview.value?.axis ?? null, position: preview.value?.position ?? null, extent: { x: 10, y: 20, width: 200, height: 160 }, unit: "mm", origin: preview.value?.axis === "x" ? 10 : 20, worldUnitsPerUnit: 1 }),
     ]) })
     app.mount(mount)
     const top = mount.querySelector<SVGSVGElement>('[data-diagram-ruler="x"]')!
@@ -86,31 +97,67 @@ describe("diagram-vue", () => {
     const pointer = (type: string, id: number, x: number, y: number) => Object.assign(new Event(type, { bubbles: true, cancelable: true }), { pointerId: id, clientX: x, clientY: y, button: 0 }) as PointerEvent
     top.dispatchEvent(pointer("pointerdown", 1, 4, 0))
     expect(captured).toHaveBeenCalledWith(1)
-    top.dispatchEvent(pointer("pointermove", 1, 80, 0))
+    top.dispatchEvent(pointer("pointermove", 1, 80, 70))
     await nextTick()
-    expect(preview.value).toEqual({ axis: "x", position: 50 })
-    expect(mount.querySelector(".affino-diagram-guide-preview")?.getAttribute("x1")).toBe("50")
-    expect(mount.querySelector(".affino-diagram-guide-preview-label")?.textContent).toBe("50 mm")
-    top.dispatchEvent(pointer("pointerup", 1, 100, 0))
+    expect(preview.value).toEqual({ axis: "y", position: 41 })
+    expect(mount.querySelector(".affino-diagram-guide-preview")?.getAttribute("y1")).toBe("41")
+    expect(mount.querySelector(".affino-diagram-guide-preview-label")?.textContent).toBe("21 mm")
+    top.dispatchEvent(pointer("pointerup", 1, 100, 90))
     await nextTick()
-    expect(created).toHaveBeenCalledWith("x", 60)
+    expect(created).toHaveBeenCalledExactlyOnceWith("y", 51)
+    expect(previewEvents[previewEvents.length - 2]).toEqual(["y", 51])
+    expect(previewEvents[previewEvents.length - 1]).toEqual(["y", null])
     expect(preview.value).toBeNull()
     expect(released).toHaveBeenCalledWith(1)
+    const committedScene = JSON.stringify(controller.engine.serialize())
+    const committedRevision = controller.engine.getDocumentRevision()
+    const committedUndoDepth = controller.engine.getDiagnostics().undoDepth
+    const committedRedoDepth = controller.engine.getDiagnostics().redoDepth
 
     left.dispatchEvent(pointer("pointerdown", 2, 0, 10))
-    left.dispatchEvent(pointer("pointermove", 2, 0, 70))
+    left.dispatchEvent(pointer("pointermove", 2, 70, 80))
     await nextTick()
-    expect(preview.value).toEqual({ axis: "y", position: 55 })
-    expect(mount.querySelector(".affino-diagram-guide-preview-label")?.textContent).toBe("55 mm")
-    left.dispatchEvent(pointer("pointercancel", 2, 0, 70))
+    expect(preview.value).toEqual({ axis: "x", position: 31 })
+    expect(mount.querySelector(".affino-diagram-guide-preview")?.getAttribute("x1")).toBe("31")
+    expect(mount.querySelector(".affino-diagram-guide-preview-label")?.textContent).toBe("21 mm")
+    left.dispatchEvent(pointer("pointercancel", 2, 70, 80))
     await nextTick()
     expect(preview.value).toBeNull()
+    expect(cancelled).toHaveBeenCalledExactlyOnceWith("x")
+    expect(created).toHaveBeenCalledOnce()
+
+    top.dispatchEvent(pointer("pointerdown", 3, 0, 0))
+    top.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))
+    await nextTick()
+    expect(preview.value).toBeNull()
+    expect(cancelled).toHaveBeenCalledTimes(2)
+    expect(released).toHaveBeenCalledWith(3)
+    expect(created).toHaveBeenCalledOnce()
+
+    top.dispatchEvent(pointer("pointerdown", 4, 0, 0))
+    top.dispatchEvent(pointer("pointerup", 4, Number.NaN, Number.NaN))
+    await nextTick()
+    expect(preview.value).toBeNull()
+    expect(cancelled).toHaveBeenCalledTimes(3)
+    expect(created).toHaveBeenCalledOnce()
+    expect(JSON.stringify(controller.engine.serialize())).toBe(committedScene)
+    expect(controller.engine.getDocumentRevision()).toBe(committedRevision)
+    expect(controller.engine.getDiagnostics().undoDepth).toBe(committedUndoDepth)
+    expect(controller.engine.getDiagnostics().redoDepth).toBe(committedRedoDepth)
+
+    const defaultTop = mount.querySelector<SVGSVGElement>('[aria-label="legacy ruler"]')!
+    defaultTop.dispatchEvent(pointer("pointerdown", 5, 14, 0))
+    defaultTop.dispatchEvent(pointer("pointerup", 5, 18, 0))
+    expect(created).toHaveBeenCalledTimes(2)
+    expect(created).toHaveBeenLastCalledWith("x", 19)
     app.unmount()
     mount.remove()
+    controller.dispose()
   })
 
   it("selects persistent guides in the overlay and deletes them with the normal delete command", async () => {
     const controller = useDiagramEngine({ guides: [{ id: "selectable-guide", axis: "x", position: 40 }] })
+    const pointer = useDiagramPointerController(controller)
     const mount = document.createElement("div")
     document.body.append(mount)
     const app = createApp({ render: () => h("svg", [h(DiagramGuidesOverlay, { controller, viewport: { x: 0, y: 0, width: 100, height: 80, zoom: 1 } })]) })
@@ -121,14 +168,21 @@ describe("diagram-vue", () => {
     await nextTick()
     expect(controller.scene.value.selection).toEqual({ ids: ["selectable-guide"], primaryId: "selectable-guide" })
     expect(mount.querySelector('[data-guide-selected="true"]')?.getAttribute("stroke-width")).toBe("2")
-    controller.dispatch({ type: "keyboard", command: "delete" })
+    const backspace = new KeyboardEvent("keydown", { key: "Backspace", cancelable: true })
+    pointer.getSvgPointerProps().onKeydown(backspace)
+    expect(backspace.defaultPrevented).toBe(true)
     await nextTick()
     expect(controller.scene.value.guides.has("selectable-guide")).toBe(false)
     controller.dispatch({ type: "undo" })
     await nextTick()
     expect(controller.scene.value.guides.has("selectable-guide")).toBe(true)
+    pointer.getSvgPointerProps().onKeydown(new KeyboardEvent("keydown", { key: "Delete", cancelable: true }))
+    await nextTick()
+    expect(controller.scene.value.guides.has("selectable-guide")).toBe(false)
+    controller.dispatch({ type: "undo" })
     app.unmount()
     mount.remove()
+    pointer.dispose()
     controller.dispose()
   })
 

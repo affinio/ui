@@ -35,6 +35,8 @@ export const DiagramGuidesOverlay = defineComponent({
     const beginDrag = (event: PointerEvent, id: DiagramId, axis: "x" | "y", locked: boolean) => {
       if (event.button !== 0) return
       const currentSelection = props.controller.scene.value.selection
+      const canvas = (event.currentTarget as SVGLineElement).ownerSVGElement
+      canvas?.focus?.()
       if (event.shiftKey) {
         props.controller.dispatch({ type: "setSelection", selection: { ids: [id], primaryId: id }, mode: "toggle" })
       } else if (!currentSelection.ids.includes(id)) {
