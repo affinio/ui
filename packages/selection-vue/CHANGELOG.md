@@ -1,5 +1,8 @@
 # @affino/selection-vue
 
+## 1.1.1
+- Fix Node ESM resolution for internal Vue adapter modules.
+
 ## 1.1.0
 
 ### Minor Changes

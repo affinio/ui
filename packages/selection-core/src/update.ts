@@ -1,19 +1,19 @@
 import {
   clampGridSelectionPoint,
   normalizeGridSelectionRange,
-} from "./range"
+} from "./range.js"
 import {
   mergeRanges as mergeSelectionAreas,
   rangesFromSelection,
-} from "./geometry"
+} from "./geometry.js"
 import type {
   GridSelectionContext,
   GridSelectionPoint,
   GridSelectionPointLike,
   GridSelectionRange,
   SelectionArea,
-} from "./types"
-import { clampIndex } from "./utils"
+} from "./types.js"
+import { clampIndex } from "./utils.js"
 
 /**
  * Immutable-by-convention snapshot describing the current selection.

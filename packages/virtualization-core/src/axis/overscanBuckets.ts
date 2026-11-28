@@ -1,5 +1,5 @@
-import { splitLeadTrail } from "../overscan/static"
-import { clamp } from "../utils/clamp"
+import { splitLeadTrail } from "../overscan/static.js"
+import { clamp } from "../utils/clamp.js"
 
 export interface OverscanBucketsInput {
   available: number

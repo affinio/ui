@@ -1,4 +1,4 @@
-import { clamp } from "../utils/clamp"
+import { clamp } from "../utils/clamp.js"
 
 function normalizeNumber(value: number, fallback = 0) {
   return Number.isFinite(value) ? value : fallback

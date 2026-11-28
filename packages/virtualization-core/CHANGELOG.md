@@ -2,6 +2,8 @@
 
 ## 1.1.0
 
+- Use explicit JavaScript ESM paths for Node-compatible runtime imports.
+
 ### Minor Changes
 
 Release summary:

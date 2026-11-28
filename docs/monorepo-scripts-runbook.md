@@ -72,6 +72,14 @@ The gate runs shared dependency and metadata policies, the selected package's de
 
 This package-targeted gate is separate from workspace health. `quality:max` intentionally runs broad workspace coverage; a package release should use the package gate plus any additional relevant integration acceptance explicitly called out by that package.
 
+After publication, verify the exact registry artifacts from a clean temporary consumer:
+
+```sh
+pnpm run release:verify:published -- @affino/select-vue@0.1.0
+```
+
+This gate confirms the exact version is visible on npm, installs it without workspace resolution, performs a native Node ESM import (including transitive runtime dependencies), and checks any exported stylesheet. It never publishes.
+
 ## Local and release workflows
 
 Before a PR:

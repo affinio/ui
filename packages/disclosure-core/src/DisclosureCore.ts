@@ -1,4 +1,4 @@
-import type { DisclosureSnapshot, DisclosureState, DisclosureSubscriber } from "./types"
+import type { DisclosureSnapshot, DisclosureState, DisclosureSubscriber } from "./types.js"
 
 export class DisclosureCore {
   private openState: boolean

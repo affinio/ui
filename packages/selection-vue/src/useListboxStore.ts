@@ -1,6 +1,6 @@
 import type { ListboxState } from "@affino/listbox-core"
 import { getCurrentScope, onScopeDispose, shallowRef, type ShallowRef } from "vue"
-import type { ListboxStore } from "./store"
+import type { ListboxStore } from "./store.js"
 
 export interface UseListboxStoreResult {
   state: ShallowRef<ListboxState>

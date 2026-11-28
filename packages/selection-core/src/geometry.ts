@@ -4,8 +4,8 @@ import type {
   GridSelectionRange,
   Range,
   SelectionArea,
-} from "./types"
-import { clampScalar } from "./utils"
+} from "./types.js"
+import { clampScalar } from "./utils.js"
 
 const ROW_BUCKET_SIZE = 32
 

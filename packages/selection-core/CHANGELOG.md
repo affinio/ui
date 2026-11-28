@@ -1,5 +1,8 @@
 # @affino/selection-core
 
+## 1.1.2
+- Fix Node ESM resolution for internal selection modules.
+
 ## 1.1.0
 
 ### Minor Changes

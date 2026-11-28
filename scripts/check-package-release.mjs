@@ -2,6 +2,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { join, resolve, sep } from "node:path"
 import { spawnSync } from "node:child_process"
+import { pathToFileURL } from "node:url"
 
 const root = process.cwd()
 const args = process.argv.slice(2)
@@ -38,6 +39,13 @@ if (!manifest.scripts?.build) fail(`${packageName} has no package build script`)
 run("package tests", "pnpm", ["--filter", packageName, "run", "test"])
 if (manifest.scripts["type-check"]) run("package type-check", "pnpm", ["--filter", packageName, "run", "type-check"])
 run("package build", "pnpm", ["--filter", packageName, "run", "build"])
+
+const rootExport = manifest.exports?.["."] ?? manifest.exports
+const runtimeEntry = typeof rootExport === "string" ? rootExport : rootExport?.import
+if (typeof runtimeEntry !== "string") fail(`${packageName} has no ESM import export to verify`)
+const runtimeUrl = pathToFileURL(resolve(packageDir, runtimeEntry)).href
+run("Node ESM runtime import", process.execPath, ["--input-type=module", "-e", `await import(${JSON.stringify(runtimeUrl)})`], packageDir)
+run("workspace ESM specifier audit", process.execPath, [join(root, "scripts", "check-components-esm-specifiers.mjs")])
 
 const publicTargets = new Set()
 const declarationTargets = new Set()

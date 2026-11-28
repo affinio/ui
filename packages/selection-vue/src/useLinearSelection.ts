@@ -1,6 +1,6 @@
 import type { LinearSelectionState } from "@affino/selection-core"
 import { getCurrentScope, onScopeDispose, shallowRef, type ShallowRef } from "vue"
-import type { LinearSelectionStore } from "./store"
+import type { LinearSelectionStore } from "./store.js"
 
 export interface UseLinearSelectionStoreResult {
   state: ShallowRef<LinearSelectionState>

@@ -1,3 +1,3 @@
-export * from "./types"
-export * from "./virtualizer"
-export * from "./overscanBuckets"
+export * from "./types.js"
+export * from "./virtualizer.js"
+export * from "./overscanBuckets.js"

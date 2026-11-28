@@ -1,3 +1,3 @@
 export * from "@affino/disclosure-core"
-export { useDisclosureController } from "./useDisclosureController"
-export type { DisclosureController } from "./useDisclosureController"
+export { useDisclosureController } from "./useDisclosureController.js"
+export type { DisclosureController } from "./useDisclosureController.js"

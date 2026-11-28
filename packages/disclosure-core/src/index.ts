@@ -1,2 +1,2 @@
-export type * from "./types"
-export { DisclosureCore } from "./DisclosureCore"
+export type * from "./types.js"
+export { DisclosureCore } from "./DisclosureCore.js"

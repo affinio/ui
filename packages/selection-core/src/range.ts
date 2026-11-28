@@ -4,8 +4,8 @@ import type {
   GridSelectionPointLike,
   GridSelectionRange,
   GridSelectionRangeInput,
-} from "./types"
-import { clampIndex } from "./utils"
+} from "./types.js"
+import { clampIndex } from "./utils.js"
 
 export function clampGridSelectionPoint<TRowKey = unknown>(
   point: GridSelectionPointLike<TRowKey>,

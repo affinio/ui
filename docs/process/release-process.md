@@ -13,7 +13,13 @@ Date: `2026-02-07`
 2. Ensure CI is green on `main`.
 3. Prepare release PR/version updates and changelog notes.
 4. Publish packages from release commit.
-5. Verify package install and smoke tests on demos.
+5. Verify each exact published `name@version` from a clean npm consumer using
+   `pnpm run release:verify:published -- <name@version> [...]`.
+6. Run the relevant demo smoke tests.
+
+The registry verification installs from npm in a temporary directory, imports the
+public ESM entry with Node, and resolves and checks any exported `styles.css` file.
+Run it after npm reports publication complete; it does not publish packages.
 
 Before publishing, verify the runtime explicitly:
 

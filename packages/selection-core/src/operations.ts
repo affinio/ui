@@ -3,23 +3,23 @@ import {
   clampSelectionArea,
   isCellSelected,
   removeRange,
-} from "./geometry"
+} from "./geometry.js"
 import {
   clampGridSelectionPoint,
   createGridSelectionRange,
-} from "./range"
+} from "./range.js"
 import type {
   GridSelectionContext,
   GridSelectionPointLike,
   GridSelectionRange,
   SelectionArea,
-} from "./types"
+} from "./types.js"
 import {
   resolveSelectionUpdate,
   type HeadlessSelectionState,
   type ResolveSelectionUpdateResult,
-} from "./update"
-import { clampIndex } from "./utils"
+} from "./update.js"
+import { clampIndex } from "./utils.js"
 
 function areaContainsPoint<TRowKey>(range: GridSelectionRange<TRowKey>, rowIndex: number, colIndex: number) {
   return (

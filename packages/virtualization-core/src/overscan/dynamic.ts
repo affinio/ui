@@ -1,4 +1,4 @@
-import { clamp } from "../utils/clamp"
+import { clamp } from "../utils/clamp.js"
 
 const DEFAULT_FRAME_DURATION_MS = 16.7
 const DEFAULT_MIN_SAMPLE_MS = 8

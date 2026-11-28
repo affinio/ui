@@ -1,3 +1,3 @@
-export * from "./axis"
-export * from "./overscan"
-export * from "./scroll"
+export * from "./axis/index.js"
+export * from "./overscan/index.js"
+export * from "./scroll/index.js"

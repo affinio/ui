@@ -1,4 +1,4 @@
-import { resolveOverscanBuckets } from "./overscanBuckets"
+import { resolveOverscanBuckets } from "./overscanBuckets.js"
 import type {
   AxisOrientation,
   AxisVirtualizer,
@@ -7,8 +7,8 @@ import type {
   AxisVirtualizerRange,
   AxisVirtualizerState,
   AxisVirtualizerStrategy,
-} from "./types"
-import { clamp } from "../utils/clamp"
+} from "./types.js"
+import { clamp } from "../utils/clamp.js"
 
 export function createAxisVirtualizer<TMeta, TPayload>(
   axis: AxisOrientation,

@@ -1,6 +1,6 @@
 import type { ComboboxState } from "@affino/combobox-core"
 import { getCurrentScope, onScopeDispose, shallowRef, type ShallowRef } from "vue"
-import type { ComboboxStore } from "./store"
+import type { ComboboxStore } from "./store.js"
 
 export interface UseComboboxStoreResult {
   state: ShallowRef<ComboboxState>

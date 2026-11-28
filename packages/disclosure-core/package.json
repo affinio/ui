@@ -1,6 +1,6 @@
 {
   "name": "@affino/disclosure-core",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": "Anton Pavlov <a.pavlov@affino.dev>",
   "type": "module",
   "description": "Headless disclosure core for Affino UI primitives",

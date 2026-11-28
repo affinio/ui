@@ -1,4 +1,4 @@
-import { clamp } from "../utils/clamp"
+import { clamp } from "../utils/clamp.js"
 
 export function computeOverscan(velocity: number, min: number, max: number, gamma = 0.9): number {
   if (!Number.isFinite(velocity)) velocity = 0

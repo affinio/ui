@@ -9,7 +9,7 @@ export type {
 	GridSelectionRangeInput,
 	GridSelectionRange,
 	GridSelectionContext,
-} from "./types"
+} from "./types.js"
 
 export {
 	normalizeSelectionArea,
@@ -22,14 +22,14 @@ export {
 	rangesFromSelection,
 	selectionFromAreas,
 	areaContainsCell,
-} from "./geometry"
+} from "./geometry.js"
 
 export {
 	clampGridSelectionPoint,
 	createGridSelectionRange,
 	normalizeGridSelectionRange,
 	createGridSelectionRangeFromInput,
-} from "./range"
+} from "./range.js"
 
 export {
 	selectSingleCell,
@@ -39,13 +39,13 @@ export {
 	applySelectionAreas,
 	toggleCellSelection,
 	clearSelection,
-} from "./operations"
+} from "./operations.js"
 
 export {
 	resolveSelectionUpdate,
 	emptySelectionState,
-} from "./update"
-export type { HeadlessSelectionState, ResolveSelectionUpdateInput, ResolveSelectionUpdateResult } from "./update"
+} from "./update.js"
+export type { HeadlessSelectionState, ResolveSelectionUpdateInput, ResolveSelectionUpdateResult } from "./update.js"
 
 // Linear selection (1D)
 export {
@@ -60,7 +60,7 @@ export {
 	extendLinearSelectionToIndex,
 	toggleLinearIndex,
 	clearLinearSelection,
-} from "./linear"
+} from "./linear.js"
 export type {
 	LinearRange,
 	LinearSelectionState,
@@ -69,4 +69,4 @@ export type {
 	SelectLinearIndexInput,
 	ExtendLinearSelectionInput,
 	ToggleLinearIndexInput,
-} from "./linear"
+} from "./linear.js"

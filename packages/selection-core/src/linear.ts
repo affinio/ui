@@ -1,4 +1,4 @@
-import { clampIndex, clampScalar } from "./utils"
+import { clampIndex, clampScalar } from "./utils.js"
 export interface LinearRange {
   start: number
   end: number

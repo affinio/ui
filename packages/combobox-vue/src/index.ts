@@ -5,9 +5,9 @@ export {
   type ComboboxStore,
   type ComboboxStoreListener,
   type ComboboxStoreOptions,
-} from "./store"
+} from "./store.js"
 
 export {
   useComboboxStore,
   type UseComboboxStoreResult,
-} from "./useComboboxStore"
+} from "./useComboboxStore.js"
