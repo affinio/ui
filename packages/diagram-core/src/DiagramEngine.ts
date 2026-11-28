@@ -475,7 +475,7 @@ export class DiagramEngine {
     this.hitTestCount += 1
     this.ensureIndexes()
     const radius = options.radius ?? 0
-    const kinds = options.kinds ? new Set<DiagramEntityKind>(options.kinds) : null
+    const kinds = options.kinds ? new Set<import("./types.js").DiagramHitKind>(options.kinds) : null
     const rect = { x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2 }
     const renderOrder = this.createOrderIndex()
     const candidates = this.spatialIndex.queryHit(rect).sort((a, b) => (renderOrder.get(b) ?? 0) - (renderOrder.get(a) ?? 0))
@@ -494,6 +494,16 @@ export class DiagramEngine {
       if (!best || hitDistance < best.distance || (hitDistance === best.distance && order > bestOrder)) {
         best = { id, kind: geometry.kind, distance: hitDistance }
         bestOrder = order
+      }
+    }
+    if (!kinds || kinds.has("guide")) {
+      for (const guide of this.state.guides.values()) {
+        if (guide.visible === false) continue
+        const hitDistance = Math.abs((guide.axis === "x" ? point.x : point.y) - guide.position)
+        if (hitDistance > radius) continue
+        // Guides are drawn in the editor overlay above scene geometry, so they
+        // win ties when both a guide and an entity are under the pointer.
+        if (!best || hitDistance <= best.distance) best = { id: guide.id, kind: "guide", distance: hitDistance }
       }
     }
     return best
@@ -1585,6 +1595,7 @@ export class DiagramEngine {
   }
 
   private isEntityLockedOrReadOnly(id: DiagramId): boolean {
+    if (this.state.guides.get(id)?.locked) return true
     const metadata = this.getEntityMetadata(id)
     return metadata?.locked === true || metadata?.readOnly === true
   }
@@ -4921,6 +4932,7 @@ function hasEntity(state: InternalState, id: DiagramId): boolean {
 }
 
 function isEntityLockedOrReadOnly(state: InternalState, id: DiagramId): boolean {
+  if (state.guides.get(id)?.locked) return true
   const metadata = getEntityMetadata(state, id)
   return metadata?.locked === true || metadata?.readOnly === true
 }

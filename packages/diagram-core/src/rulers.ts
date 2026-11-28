@@ -10,13 +10,19 @@ export function resolveDiagramRulerTicks(options: DiagramRulerTickOptions): Read
   const unit = options.unit ?? "px"
   const worldUnitsPerUnit = options.worldUnitsPerUnit ?? DEFAULT_WORLD_UNITS[unit]
   const targetPx = options.targetTickPx ?? 64
+  const minimumTickStep = options.minimumTickStep ?? 1
   if (!Number.isFinite(worldUnitsPerUnit) || worldUnitsPerUnit <= 0 || !Number.isFinite(targetPx) || targetPx <= 0) return Object.freeze([])
+  if (!Number.isFinite(minimumTickStep) || minimumTickStep <= 0) return Object.freeze([])
   const origin = options.origin ?? 0
   if (!Number.isFinite(origin)) return Object.freeze([])
-  const targetUnits = targetPx / (zoom * worldUnitsPerUnit)
+  // Labels at every tick need room to remain legible. Keep dense configurations
+  // predictable while still allowing callers to request wider spacing.
+  const effectiveTargetPx = options.labelEveryTick ? Math.max(targetPx, 28) : targetPx
+  const targetUnits = effectiveTargetPx / (zoom * worldUnitsPerUnit)
   const power = 10 ** Math.floor(Math.log10(targetUnits))
   const normalized = targetUnits / power
-  const step = (normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10) * power
+  const adaptiveStep = (normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10) * power
+  const step = Math.max(minimumTickStep, adaptiveStep)
   const worldStep = step * worldUnitsPerUnit
   const firstIndex = Math.ceil((start - origin) / worldStep - 1e-10)
   const lastIndex = Math.floor((end - origin) / worldStep + 1e-10)
@@ -30,7 +36,8 @@ export function resolveDiagramRulerTicks(options: DiagramRulerTickOptions): Read
     // Keep at least the first visible tick labeled so a viewport beginning in
     // negative space still communicates its coordinate range.
     const major = index % majorEvery === 0 || index === firstIndex
-    ticks.push(Object.freeze({ world: origin + index * worldStep, value, label: major ? formatTick(value, precision) : "", major }))
+    const labeled = options.labelEveryTick === true || major
+    ticks.push(Object.freeze({ world: origin + index * worldStep, value, label: labeled ? formatTick(value, precision) : "", major }))
   }
   return Object.freeze(ticks)
 }

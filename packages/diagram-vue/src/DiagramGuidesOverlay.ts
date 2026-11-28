@@ -12,8 +12,9 @@ export const DiagramGuidesOverlay = defineComponent({
     const viewport = computed(() => props.viewport ?? props.controller.scene.value.viewport)
     const worldPoint = (event: PointerEvent) => {
       const svg = (event.currentTarget as SVGGElement).ownerSVGElement
-      const matrix = svg?.getScreenCTM()
-      if (!svg || !matrix) return null
+      if (!svg || typeof svg.getScreenCTM !== "function" || typeof svg.createSVGPoint !== "function") return null
+      const matrix = svg.getScreenCTM()
+      if (!matrix) return null
       const point = svg.createSVGPoint(); point.x = event.clientX; point.y = event.clientY
       const world = point.matrixTransform(matrix.inverse())
       return { x: world.x, y: world.y }
@@ -32,7 +33,18 @@ export const DiagramGuidesOverlay = defineComponent({
     }
     const onPointercancel = (event: PointerEvent) => { if (drag.value?.pointerId === event.pointerId) drag.value = null }
     const beginDrag = (event: PointerEvent, id: DiagramId, axis: "x" | "y", locked: boolean) => {
-      if (locked || event.button !== 0) return
+      if (event.button !== 0) return
+      const currentSelection = props.controller.scene.value.selection
+      if (event.shiftKey) {
+        props.controller.dispatch({ type: "setSelection", selection: { ids: [id], primaryId: id }, mode: "toggle" })
+      } else if (!currentSelection.ids.includes(id)) {
+        props.controller.dispatch({ type: "setSelection", selection: { ids: [id], primaryId: id } })
+      }
+      if (!props.controller.scene.value.selection.ids.includes(id)) {
+        event.preventDefault(); event.stopPropagation()
+        return
+      }
+      if (locked) { event.preventDefault(); event.stopPropagation(); return }
       const point = worldPoint(event)
       if (!point) return
       event.preventDefault(); event.stopPropagation()
@@ -42,6 +54,7 @@ export const DiagramGuidesOverlay = defineComponent({
     return () => {
       const view = viewport.value
       const children: VNodeChild[] = []
+      const selectedIds = new Set(props.controller.scene.value.selection.ids)
       for (const guide of props.controller.scene.value.guides.values()) {
         if (guide.visible === false) continue
         const position = drag.value?.id === guide.id ? drag.value.position : guide.position
@@ -50,7 +63,8 @@ export const DiagramGuidesOverlay = defineComponent({
           ? { x1: position, x2: position, y1: view.y, y2: view.y + view.height }
           : { x1: view.x, x2: view.x + view.width, y1: position, y2: position }
         children.push(h("line", { ...coordinates, ...common, stroke: "transparent", "stroke-width": 12, "pointer-events": "stroke", "data-guide-id": guide.id, cursor: guide.locked ? "default" : "move", onPointerdown: (event: PointerEvent) => beginDrag(event, guide.id, guide.axis, guide.locked === true) }))
-        children.push(h("line", { ...coordinates, ...common, stroke: "var(--affino-diagram-guide, #d13c2f)", "stroke-width": 1, "pointer-events": "none", "aria-hidden": "true" }))
+        const selected = selectedIds.has(guide.id)
+        children.push(h("line", { ...coordinates, ...common, stroke: selected ? "var(--affino-diagram-guide-selected, #4557d6)" : "var(--affino-diagram-guide, #d13c2f)", "stroke-width": selected ? 2 : 1, "pointer-events": "none", "aria-hidden": "true", "data-guide-selected": selected || undefined }))
       }
       if (drag.value) children.push(drag.value.axis === "x"
         ? h("line", { x1: drag.value.position, x2: drag.value.position, y1: view.y, y2: view.y + view.height, stroke: "var(--affino-diagram-guide-preview, #a92a20)", "stroke-width": 2, "pointer-events": "none" })

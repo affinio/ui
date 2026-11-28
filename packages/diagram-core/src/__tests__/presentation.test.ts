@@ -43,4 +43,15 @@ describe("DiagramPresentationSource", () => {
     source.dispose()
     expect(engine.getGeometrySnapshot("duplicate")?.kind).toBe("shape")
   })
+
+  it("accepts scene inputs, serialized scenes, and versioned documents without structural casts", () => {
+    const engine = createDiagramEngine({ shapes: [{ id: "document-shape", kind: "shape", shape: "rect", x: 1, y: 2, width: 3, height: 4 }] })
+    const fromScene = createDiagramDocumentPresentationSource({ shapes: [{ id: "document-shape", kind: "shape", shape: "rect", x: 1, y: 2, width: 3, height: 4 }] })
+    const fromSerializedScene = createDiagramDocumentPresentationSource(engine.serialize())
+    const fromVersionedDocument = createDiagramDocumentPresentationSource(engine.serializeDocument())
+    for (const source of [fromScene, fromSerializedScene, fromVersionedDocument]) {
+      expect(source.getGeometrySnapshot("document-shape")?.bounds).toEqual({ x: 1, y: 2, width: 3, height: 4 })
+      source.dispose()
+    }
+  })
 })

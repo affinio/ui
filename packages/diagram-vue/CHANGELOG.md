@@ -1,5 +1,18 @@
 # @affino/diagram-vue
 
+## 0.37.0
+
+### Minor Changes
+
+- Added live coordinate labels to `DiagramGuidePreview` and selected-guide feedback in `DiagramGuidesOverlay`.
+- Hardened ruler and guide dragging with pointer identity, capture release, and cancellation handling.
+
+## 0.36.0
+
+### Minor Changes
+
+- Added `labelEveryTick` and `minimumTickStep` props to `DiagramRuler`, forwarded to Core tick resolution.
+
 ## 0.35.0
 
 ### Minor Changes

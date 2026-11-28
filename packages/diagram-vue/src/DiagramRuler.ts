@@ -14,6 +14,8 @@ export const DiagramRuler = defineComponent({
     worldUnitsPerUnit: { type: Number, default: undefined },
     thickness: { type: Number, default: 28 },
     targetTickPx: { type: Number, default: 64 },
+    labelEveryTick: { type: Boolean, default: false },
+    minimumTickStep: { type: Number, default: 1 },
     label: { type: String, default: undefined },
   },
   emits: {
@@ -21,11 +23,11 @@ export const DiagramRuler = defineComponent({
     "guide-preview": (_axis: "x" | "y", _position: number | null) => true,
   },
   setup(props, { emit, attrs }) {
-    const dragPosition = ref<number | null>(null)
+    const drag = ref<{ pointerId: number; position: number } | null>(null)
     const spanPx = computed(() => Math.max(0, (props.axis === "x" ? props.viewport.width : props.viewport.height) * props.viewport.zoom))
     const start = computed(() => props.axis === "x" ? props.viewport.x : props.viewport.y)
     const end = computed(() => start.value + spanPx.value / Math.max(props.viewport.zoom, 1e-12))
-    const ticks = computed(() => resolveDiagramRulerTicks({ start: start.value, end: end.value, zoom: props.viewport.zoom, origin: props.origin, unit: props.unit, worldUnitsPerUnit: props.worldUnitsPerUnit, targetTickPx: props.targetTickPx }))
+    const ticks = computed(() => resolveDiagramRulerTicks({ start: start.value, end: end.value, zoom: props.viewport.zoom, origin: props.origin, unit: props.unit, worldUnitsPerUnit: props.worldUnitsPerUnit, targetTickPx: props.targetTickPx, labelEveryTick: props.labelEveryTick, minimumTickStep: props.minimumTickStep }))
     const coordinate = (event: PointerEvent) => {
       const rect = (event.currentTarget as SVGSVGElement).getBoundingClientRect()
       const pixel = props.axis === "x" ? event.clientX - rect.left : event.clientY - rect.top
@@ -35,22 +37,28 @@ export const DiagramRuler = defineComponent({
       if (event.button !== 0) return
       event.preventDefault()
       ;(event.currentTarget as SVGSVGElement).setPointerCapture?.(event.pointerId)
-      dragPosition.value = coordinate(event)
-      emit("guide-preview", props.axis, dragPosition.value)
+      drag.value = { pointerId: event.pointerId, position: coordinate(event) }
+      emit("guide-preview", props.axis, drag.value.position)
     }
     const onPointermove = (event: PointerEvent) => {
-      if (dragPosition.value === null) return
-      dragPosition.value = coordinate(event)
-      emit("guide-preview", props.axis, dragPosition.value)
+      if (drag.value?.pointerId !== event.pointerId) return
+      drag.value = { ...drag.value, position: coordinate(event) }
+      emit("guide-preview", props.axis, drag.value.position)
     }
     const onPointerup = (event: PointerEvent) => {
-      if (dragPosition.value === null) return
+      if (drag.value?.pointerId !== event.pointerId) return
       const position = coordinate(event)
-      dragPosition.value = null
+      drag.value = null
       emit("create-guide", props.axis, position)
       emit("guide-preview", props.axis, null)
+      try { (event.currentTarget as SVGSVGElement).releasePointerCapture?.(event.pointerId) } catch { /* The browser may already have released capture. */ }
     }
-    const onPointercancel = () => { dragPosition.value = null; emit("guide-preview", props.axis, null) }
+    const onPointercancel = (event: PointerEvent) => {
+      if (drag.value?.pointerId !== event.pointerId) return
+      drag.value = null
+      emit("guide-preview", props.axis, null)
+      try { (event.currentTarget as SVGSVGElement).releasePointerCapture?.(event.pointerId) } catch { /* The browser may already have released capture. */ }
+    }
     return () => {
       const horizontal = props.axis === "x"
       const width = horizontal ? spanPx.value : props.thickness
@@ -68,8 +76,8 @@ export const DiagramRuler = defineComponent({
         }
       }
       if (props.label) children.push(h("text", { x: horizontal ? width - 4 : props.thickness / 2, y: horizontal ? props.thickness - 2 : 10, "font-size": 8, "text-anchor": "end", fill: "currentColor", "pointer-events": "none" }, props.label))
-      if (dragPosition.value !== null) {
-        const offset = (dragPosition.value - start.value) * props.viewport.zoom
+      if (drag.value !== null) {
+        const offset = (drag.value.position - start.value) * props.viewport.zoom
         children.push(horizontal
           ? h("line", { x1: offset, x2: offset, y1: 0, y2: props.thickness, stroke: "var(--affino-diagram-guide, #d13c2f)", "stroke-width": 2, "pointer-events": "none" })
           : h("line", { x1: 0, x2: props.thickness, y1: offset, y2: offset, stroke: "var(--affino-diagram-guide, #d13c2f)", "stroke-width": 2, "pointer-events": "none" }))

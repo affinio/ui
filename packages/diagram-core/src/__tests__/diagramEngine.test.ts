@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { clampViewportToBounds, createCircularArc, createDiagramEngine, createDiagramInteractionController, deserializeDiagramDocument, deserializeScene, getDiagramTableCellAt, intersectLineSegments, parseSvgPathData, resolveDiagramTableLayout, resolveEdgePath, resolveManualOrthogonalPath, resolvePortWorldDirection, resolveTextGlyphOrientation, resolveTransformOrigin, rotatePoint, routeOrthogonalConnector, screenToWorld, serializeScene, subtractRectFromCircle, trimAndJoinLines, trimCircleOutsideRect, trimLineByCrossing, trimSelectionByStroke, validateDiagramScene, worldToScreen, zoomViewportAt } from ".."
+import { clampViewportToBounds, createCircularArc, createDiagramEngine, createDiagramInteractionController, deserializeDiagramDocument, deserializeScene, getDiagramTableCellAt, intersectLineSegments, parseSvgPathData, resolveDiagramRulerTicks, resolveDiagramTableLayout, resolveEdgePath, resolveManualOrthogonalPath, resolvePortWorldDirection, resolveTextGlyphOrientation, resolveTransformOrigin, rotatePoint, routeOrthogonalConnector, screenToWorld, serializeScene, subtractRectFromCircle, trimAndJoinLines, trimCircleOutsideRect, trimLineByCrossing, trimSelectionByStroke, validateDiagramScene, worldToScreen, zoomViewportAt } from ".."
 import type { DiagramPathSegment, DiagramPoint, DiagramSceneInput, DiagramTable } from ".."
 
 function pathSegmentEndpoint(segment: DiagramPathSegment, endpoint: "start" | "end"): DiagramPoint {
@@ -45,6 +45,42 @@ describe("DiagramEngine", () => {
     expect(shifted).toContainEqual(expect.objectContaining({ world: 5, value: 0, label: "0" }))
     const inches = resolveDiagramRulerTicks({ start: -192, end: 192, zoom: 1, unit: "in", origin: 0, targetTickPx: 96 })
     expect(inches).toContainEqual(expect.objectContaining({ world: -192, value: -2 }))
+  })
+
+  it("hit-tests visible guides on their axis and selects and deletes them through the ordinary interaction path", () => {
+    const engine = createDiagramEngine({ guides: [
+      { id: "vertical-guide", axis: "x", position: 20 },
+      { id: "horizontal-guide", axis: "y", position: 35 },
+      { id: "hidden-guide", axis: "x", position: 50, visible: false },
+      { id: "locked-guide", axis: "y", position: 60, locked: true },
+    ] })
+    expect(engine.hitTest({ x: 21, y: 100 }, { radius: 2 })).toEqual({ id: "vertical-guide", kind: "guide", distance: 1 })
+    expect(engine.hitTest({ x: 100, y: 36 }, { radius: 2 })).toEqual({ id: "horizontal-guide", kind: "guide", distance: 1 })
+    expect(engine.hitTest({ x: 50, y: 10 }, { radius: 2 })).toBeNull()
+    expect(engine.hitTest({ x: 100, y: 60 }, { radius: 2 })?.id).toBe("locked-guide")
+    const pointer = createDiagramInteractionController(engine, { snap: { enabled: false }, scheduleFrame: (callback) => callback() })
+    pointer.pointerDown({ id: 1, point: { x: 20, y: 12 } })
+    pointer.pointerUp({ id: 1, point: { x: 20, y: 12 } })
+    expect(engine.getScene().selection).toEqual({ ids: ["vertical-guide"], primaryId: "vertical-guide" })
+    expect(engine.canDelete()).toBe(true)
+    engine.dispatch({ type: "keyboard", command: "delete" })
+    expect(engine.getGuides().some(({ id }) => id === "vertical-guide")).toBe(false)
+    engine.dispatch({ type: "undo" })
+    expect(engine.getGuides().some(({ id }) => id === "vertical-guide")).toBe(true)
+    engine.dispatch({ type: "setSelection", selection: { ids: ["locked-guide"], primaryId: "locked-guide" } })
+    expect(engine.canDelete()).toBe(false)
+    engine.dispatch({ type: "keyboard", command: "delete" })
+    expect(engine.getGuides().some(({ id }) => id === "locked-guide")).toBe(true)
+    pointer.dispose()
+  })
+
+  it("keeps ruler steps at or above the configured display-unit minimum", () => {
+    const highZoom = resolveDiagramRulerTicks({ start: 0, end: 10, zoom: 100, unit: "mm", worldUnitsPerUnit: 1, targetTickPx: 32 })
+    expect(highZoom.length).toBeGreaterThan(0)
+    expect(highZoom[1]!.value - highZoom[0]!.value).toBe(1)
+    expect(highZoom.every((tick) => Number.isInteger(tick.value))).toBe(true)
+    const configured = resolveDiagramRulerTicks({ start: 0, end: 10, zoom: 100, unit: "mm", worldUnitsPerUnit: 1, targetTickPx: 32, minimumTickStep: 2 })
+    expect(configured[1]!.value - configured[0]!.value).toBe(2)
   })
 
   it("serializes user guides, tracks their history, and snaps movement to visible guides", () => {

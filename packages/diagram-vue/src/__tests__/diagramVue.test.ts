@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
-import { computed, createApp, effectScope, h, nextTick, shallowRef } from "vue"
-import { createCircularArc, createDiagramDocumentPresentationSource, createDiagramEngine, resolveDiagramTableLayout, type DiagramContentOverrides, type DiagramSceneInput } from "@affino/diagram-core"
+import { computed, createApp, effectScope, h, nextTick, ref, shallowRef } from "vue"
+import { createCircularArc, createDiagramDocumentPresentationSource, createDiagramEngine, resolveDiagramRulerTicks, resolveDiagramTableLayout, type DiagramContentOverrides, type DiagramSceneInput } from "@affino/diagram-core"
 import { createDiagramInteractionController } from "@affino/diagram-core"
 import { DiagramBezierOverlay, DiagramCursorIndicator, DiagramGuidePreview, DiagramGuidesOverlay, DiagramRuler, DiagramSelectionExtent, DiagramTableView, getDomEntityStyle, getSvgConnectorRenderProps, getSvgEntityProps, getSvgJunctionRenderProps, getSvgPortCreationPreviewProps, getSvgPortAnchorEditPreviewProps, svgTransform, useDiagramConnectorRendering, useDiagramEngine, useDiagramPointerController, useDiagramSelection, useDiagramTable, useDiagramTextEditor, useDiagramViewport, useDiagramVisibleEntities } from ".."
 import { beginDiagramHandleInteraction } from "../../../demo-vue/src/pages/diagramHandleInteractions"
@@ -29,6 +29,107 @@ const scene: DiagramSceneInput = {
 describe("diagram-vue", () => {
   it("exports ruler, persistent guide, cursor, and selection extent Vue components", () => {
     expect([DiagramRuler, DiagramGuidePreview, DiagramGuidesOverlay, DiagramCursorIndicator, DiagramSelectionExtent].every((component) => typeof component.setup === "function")).toBe(true)
+  })
+
+  it("labels every adaptive ruler tick on request and keeps the default sparse labels", async () => {
+    const viewports = [
+      { width: 320, zoom: 1 },
+      { width: 320, zoom: 4 },
+      { width: 320, zoom: 100 },
+      { width: 80, zoom: 100 },
+    ]
+    const container = document.createElement("div")
+    document.body.append(container)
+    const app = createApp({ render: () => h("div", [
+      ...viewports.map(({ width, zoom }, index) => h("div", { "data-test": `all-${index}` }, [h(DiagramRuler, { axis: "x", viewport: { x: 0, y: 0, width, height: 40, zoom }, unit: "mm", worldUnitsPerUnit: 1, targetTickPx: 32, labelEveryTick: true })])),
+      h("div", { "data-test": "default" }, [h(DiagramRuler, { axis: "x", viewport: { x: 0, y: 0, width: 320, height: 40, zoom: 1 }, unit: "mm", worldUnitsPerUnit: 1, targetTickPx: 32 })]),
+    ]) })
+    app.mount(container)
+    await nextTick()
+    const defaultLabels = container.querySelectorAll('[data-test="default"] text')
+    for (const [index, { width, zoom }] of viewports.entries()) {
+      const tickOptions = { start: 0, end: width, zoom, unit: "mm" as const, worldUnitsPerUnit: 1, targetTickPx: 32, labelEveryTick: true }
+      const ticks = resolveDiagramRulerTicks(tickOptions)
+      const labels = container.querySelectorAll(`[data-test="all-${index}"] text`)
+      expect(labels).toHaveLength(ticks.length)
+      expect(Array.from(labels).map((node) => node.textContent)).toEqual(ticks.map((tick) => tick.label))
+      expect(ticks.every((tick) => Number.isInteger(tick.value))).toBe(true)
+    }
+    expect(defaultLabels.length).toBeLessThan(container.querySelectorAll('[data-test="all-0"] text').length)
+    app.unmount()
+    container.remove()
+  })
+
+  it("captures ruler drags, maps axes, updates the coordinate label, and clears on cancellation", async () => {
+    const viewport = { x: 10, y: 20, width: 200, height: 160, zoom: 2 }
+    const preview = ref<{ axis: "x" | "y"; position: number } | null>(null)
+    const created = vi.fn()
+    const captured = vi.fn()
+    const released = vi.fn()
+    const mount = document.createElement("div")
+    document.body.append(mount)
+    const app = createApp({ render: () => h("svg", [
+      h(DiagramRuler, { axis: "x", viewport, unit: "mm", worldUnitsPerUnit: 1,
+        onGuidePreview: (axis: "x" | "y", position: number | null) => { preview.value = position === null ? null : { axis, position } },
+        onCreateGuide: created,
+      }),
+      h(DiagramRuler, { axis: "y", viewport, unit: "mm", worldUnitsPerUnit: 1,
+        onGuidePreview: (axis: "x" | "y", position: number | null) => { preview.value = position === null ? null : { axis, position } },
+        onCreateGuide: created,
+      }),
+      h(DiagramGuidePreview, { axis: preview.value?.axis ?? null, position: preview.value?.position ?? null, extent: { x: 10, y: 20, width: 200, height: 160 }, unit: "mm", worldUnitsPerUnit: 1 }),
+    ]) })
+    app.mount(mount)
+    const top = mount.querySelector<SVGSVGElement>('[data-diagram-ruler="x"]')!
+    const left = mount.querySelector<SVGSVGElement>('[data-diagram-ruler="y"]')!
+    Object.assign(top, { setPointerCapture: captured, releasePointerCapture: released })
+    const pointer = (type: string, id: number, x: number, y: number) => Object.assign(new Event(type, { bubbles: true, cancelable: true }), { pointerId: id, clientX: x, clientY: y, button: 0 }) as PointerEvent
+    top.dispatchEvent(pointer("pointerdown", 1, 4, 0))
+    expect(captured).toHaveBeenCalledWith(1)
+    top.dispatchEvent(pointer("pointermove", 1, 80, 0))
+    await nextTick()
+    expect(preview.value).toEqual({ axis: "x", position: 50 })
+    expect(mount.querySelector(".affino-diagram-guide-preview")?.getAttribute("x1")).toBe("50")
+    expect(mount.querySelector(".affino-diagram-guide-preview-label")?.textContent).toBe("50 mm")
+    top.dispatchEvent(pointer("pointerup", 1, 100, 0))
+    await nextTick()
+    expect(created).toHaveBeenCalledWith("x", 60)
+    expect(preview.value).toBeNull()
+    expect(released).toHaveBeenCalledWith(1)
+
+    left.dispatchEvent(pointer("pointerdown", 2, 0, 10))
+    left.dispatchEvent(pointer("pointermove", 2, 0, 70))
+    await nextTick()
+    expect(preview.value).toEqual({ axis: "y", position: 55 })
+    expect(mount.querySelector(".affino-diagram-guide-preview-label")?.textContent).toBe("55 mm")
+    left.dispatchEvent(pointer("pointercancel", 2, 0, 70))
+    await nextTick()
+    expect(preview.value).toBeNull()
+    app.unmount()
+    mount.remove()
+  })
+
+  it("selects persistent guides in the overlay and deletes them with the normal delete command", async () => {
+    const controller = useDiagramEngine({ guides: [{ id: "selectable-guide", axis: "x", position: 40 }] })
+    const mount = document.createElement("div")
+    document.body.append(mount)
+    const app = createApp({ render: () => h("svg", [h(DiagramGuidesOverlay, { controller, viewport: { x: 0, y: 0, width: 100, height: 80, zoom: 1 } })]) })
+    app.mount(mount)
+    const target = mount.querySelector<SVGLineElement>('[data-guide-id="selectable-guide"]')!
+    const down = Object.assign(new Event("pointerdown", { bubbles: true, cancelable: true }), { pointerId: 3, clientX: 40, clientY: 20, button: 0, shiftKey: false }) as PointerEvent
+    target.dispatchEvent(down)
+    await nextTick()
+    expect(controller.scene.value.selection).toEqual({ ids: ["selectable-guide"], primaryId: "selectable-guide" })
+    expect(mount.querySelector('[data-guide-selected="true"]')?.getAttribute("stroke-width")).toBe("2")
+    controller.dispatch({ type: "keyboard", command: "delete" })
+    await nextTick()
+    expect(controller.scene.value.guides.has("selectable-guide")).toBe(false)
+    controller.dispatch({ type: "undo" })
+    await nextTick()
+    expect(controller.scene.value.guides.has("selectable-guide")).toBe(true)
+    app.unmount()
+    mount.remove()
+    controller.dispose()
   })
 
   it("projects reactive display-only Text overrides and prevents authoritative inline editing", async () => {

@@ -1,5 +1,18 @@
 # @affino/diagram-core
 
+## 0.40.0
+
+### Minor Changes
+
+- Added visible persistent guide hit testing and ordinary selection/deletion support, respecting guide visibility and locking.
+- Kept `portAnchorEditPreview` populated by Core snapshots while making the TypeScript member optional for compatibility with third-party snapshot adapters that predate Port anchor editing.
+
+## 0.39.0
+
+### Minor Changes
+
+- Added `labelEveryTick` and `minimumTickStep` options to `resolveDiagramRulerTicks()`; adaptive ruler steps now default to a minimum of one display unit.
+
 ## 0.38.0
 
 ### Minor Changes

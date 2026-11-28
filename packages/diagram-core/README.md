@@ -4,12 +4,12 @@ Framework-neutral diagram state, geometry, command, history, selection, viewport
 
 ### Rulers and persistent guides
 
-Core resolves adaptive ruler ticks from world extents and zoom, and owns persistent guide state. `resolveDiagramRulerTicks()` supports `px`, `mm`, `cm`, and `in` (96 CSS px per inch by default), negative coordinates, a configurable world origin, and custom world-units-per-unit. A guide has a stable ID, `axis: "x" | "y"`, world `position`, and optional `visible` and `locked` flags. `createGuide`, `updateGuide`, and `deleteGuide` are undoable commands; guides are included in scene/document serialization. Locked guides cannot move or be deleted. Guide snapping is available in the existing snapping pipeline and can be disabled per call with `snapToGuides: false`.
+Core resolves adaptive ruler ticks from world extents and zoom, and owns persistent guide state. `resolveDiagramRulerTicks()` supports `px`, `mm`, `cm`, and `in` (96 CSS px per inch by default), negative coordinates, a configurable world origin, and custom world-units-per-unit. Tick spacing defaults to a minimum of one display unit; configure `minimumTickStep` to raise it. `labelEveryTick` labels each resolved tick and enforces a 28 CSS-pixel minimum adaptive spacing for label legibility. Both options are available to headless consumers. A guide has a stable ID, `axis: "x" | "y"`, world `position`, and optional `visible` and `locked` flags. Visible guides participate in `hitTest()` within its world-space radius and can be selected through the normal pointer controller. `deleteSelection` and the standard keyboard `delete` command remove selected unlocked guides in the same undoable history path as entities. `createGuide`, `updateGuide`, and `deleteGuide` remain undoable commands; guides are included in scene/document serialization. Locked guides cannot move or be deleted. Guide snapping is available in the existing snapping pipeline and can be disabled per call with `snapToGuides: false`.
 
 ```ts
 import { createDiagramEngine, resolveDiagramRulerTicks } from "@affino/diagram-core"
 
-const ticks = resolveDiagramRulerTicks({ start: -200, end: 800, zoom: 1.25, unit: "mm", origin: 0 })
+const ticks = resolveDiagramRulerTicks({ start: -200, end: 800, zoom: 1.25, unit: "mm", origin: 0, labelEveryTick: true, minimumTickStep: 1 })
 const engine = createDiagramEngine({ guides: [{ id: "guide-1", axis: "x", position: 120 }] })
 engine.dispatch({ type: "updateGuide", id: "guide-1", guide: { position: 140 } })
 ```
@@ -397,7 +397,7 @@ interaction.beginPortCreation("terminal-2", { id: 1, point: cursorWorldPoint }, 
 // On pointer down/up, the active create-port gesture commits one port.
 ```
 
-For repositioning, `beginPortAnchorEdit(portId, pointer)` starts a separate `drag-port-anchor` gesture. Read `getSnapshot().portAnchorEditPreview` for the proposed anchor, resolved world marker, and `valid` feedback; pointerup dispatches one `setPortAnchor`, while Escape/cancel/pointercancel discards the draft.
+For repositioning, `beginPortAnchorEdit(portId, pointer)` starts a separate `drag-port-anchor` gesture. Core snapshots populate `getSnapshot().portAnchorEditPreview` with the proposed anchor, resolved world marker, and `valid` feedback; pointerup dispatches one `setPortAnchor`, while Escape/cancel/pointercancel discards the draft. The TypeScript member is optional so existing third-party interaction snapshot adapters remain source-compatible.
 
 ### Curved paths and boolean helpers
 

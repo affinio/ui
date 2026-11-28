@@ -29,9 +29,13 @@ export function createDiagramEnginePresentationSource(engine: DiagramEngine): Di
 
 /** Creates an isolated read-only presentation context. Input is validated and copied into a private Core computation engine. */
 export function createDiagramDocumentPresentationSource(document: DiagramSceneInput | DiagramDocument | SerializedDiagramScene): DiagramPresentationSource {
-  const scene = "format" in document ? deserializeDiagramDocument(document as DiagramDocument) : document as DiagramSceneInput
+  const scene = isDiagramDocument(document) ? deserializeDiagramDocument(document) : document
   const engine = createDiagramEngine(scene)
   return createSource(engine)
+}
+
+function isDiagramDocument(input: DiagramSceneInput | DiagramDocument | SerializedDiagramScene): input is DiagramDocument {
+  return "format" in input && input.format === "affino-diagram"
 }
 
 function createSource(engine: DiagramEngine): DiagramPresentationSource {

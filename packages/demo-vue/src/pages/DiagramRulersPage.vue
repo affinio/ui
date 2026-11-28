@@ -93,7 +93,7 @@ function snapSelectionToGuide() {
           <text :x="shape.x + 10" :y="shape.y + 24" font-size="14">{{ shape.id }}</text>
         </g>
         <DiagramGuidesOverlay v-if="showGuides" :controller="diagram" :viewport="view" />
-        <DiagramGuidePreview :axis="guidePreview?.axis ?? null" :position="guidePreview?.position ?? null" :extent="view" />
+        <DiagramGuidePreview :axis="guidePreview?.axis ?? null" :position="guidePreview?.position ?? null" :extent="view" :unit="unit" :origin="guidePreview?.axis === 'x' ? originX : originY" />
         <DiagramSelectionExtent :controller="diagram" />
         <DiagramCursorIndicator :position="cursor" :extent="selectionBounds" />
       </svg>

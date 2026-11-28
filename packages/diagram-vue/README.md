@@ -2,14 +2,14 @@
 
 ### Rulers and persistent guides
 
-`DiagramRuler` renders Core adaptive ticks and emits `create-guide(axis, worldPosition)` when a user drags from it. Its `guide-preview(axis, worldPosition | null)` event lets the application render `DiagramGuidePreview` across the canvas during the gesture. Cancellation clears that transient preview without persisting a guide. `DiagramGuidesOverlay` renders `controller.scene.value.guides`, supports moving unlocked guides, and commits one `updateGuide` command on pointer up; pointer cancellation discards its transient position. Render these overlays within the same world-coordinate SVG as diagram geometry. `DiagramSelectionExtent` draws the Core world bounds of the current selection, while `DiagramCursorIndicator` draws crosshairs for an application-supplied world cursor position.
+`DiagramRuler` renders Core adaptive ticks and emits `create-guide(axis, worldPosition)` when a user drags from it. Set `labelEveryTick` to label each tick; its adaptive spacing is kept at least 28 CSS pixels to keep labels readable. `minimumTickStep` sets the smallest tick interval in display units and defaults to 1. Its `guide-preview(axis, worldPosition | null)` event lets the application render `DiagramGuidePreview` across the canvas during the gesture. `DiagramGuidePreview` draws a live coordinate badge at the top of the canvas by default; pass the same `unit`, `origin`, and `worldUnitsPerUnit` as the ruler to format it consistently. Cancellation clears that transient preview without persisting a guide. `DiagramGuidesOverlay` renders `controller.scene.value.guides`, supports selecting and moving unlocked guides, highlights selected guides, and commits one `updateGuide` command on pointer up; pointer cancellation discards its transient position. Selected unlocked guides can be deleted with the normal Core keyboard delete command. Render these overlays within the same world-coordinate SVG as diagram geometry. `DiagramSelectionExtent` draws the Core world bounds of the current selection, while `DiagramCursorIndicator` draws crosshairs for an application-supplied world cursor position.
 
 ```vue
-<DiagramRuler axis="x" :viewport="viewport" unit="mm" :origin="0" @create-guide="addGuide" />
+<DiagramRuler axis="x" :viewport="viewport" unit="mm" :origin="0" label-every-tick :minimum-tick-step="1" @create-guide="addGuide" />
 <svg :viewBox="viewBox">
   <!-- regular Core-projected diagram geometry -->
   <DiagramGuidesOverlay :controller="diagram" />
-  <DiagramGuidePreview :axis="guideDraft?.axis ?? null" :position="guideDraft?.position ?? null" :extent="viewport" />
+  <DiagramGuidePreview :axis="guideDraft?.axis ?? null" :position="guideDraft?.position ?? null" :extent="viewport" unit="mm" :world-units-per-unit="1" />
   <DiagramSelectionExtent :controller="diagram" />
   <DiagramCursorIndicator :position="cursorWorldPoint" :extent="viewport" />
 </svg>

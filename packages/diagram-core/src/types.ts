@@ -1,6 +1,7 @@
 export type DiagramId = string
 
 export type DiagramEntityKind = "node" | "edge" | "text" | "shape" | "port" | "junction" | "group" | "table"
+export type DiagramHitKind = DiagramEntityKind | "guide"
 
 export type DiagramLayerRole = "background" | "normal" | "foreground"
 
@@ -21,7 +22,7 @@ export type DiagramPoint = Readonly<{
 export type DiagramGuide = Readonly<{ id: DiagramId; axis: "x" | "y"; position: number; visible?: boolean; locked?: boolean }>
 export type DiagramRulerUnit = "px" | "mm" | "cm" | "in"
 export type DiagramRulerTick = Readonly<{ world: number; value: number; label: string; major: boolean }>
-export type DiagramRulerTickOptions = Readonly<{ start: number; end: number; zoom: number; origin?: number; unit?: DiagramRulerUnit; worldUnitsPerUnit?: number; targetTickPx?: number }>
+export type DiagramRulerTickOptions = Readonly<{ start: number; end: number; zoom: number; origin?: number; unit?: DiagramRulerUnit; worldUnitsPerUnit?: number; targetTickPx?: number; labelEveryTick?: boolean; minimumTickStep?: number }>
 
 /** Pivot coordinates in an object's untransformed local coordinate plane. */
 export type TransformOrigin = Readonly<{ mode: "relative"; x: number; y: number }> | Readonly<{ mode: "absolute"; x: number; y: number }>
@@ -478,13 +479,13 @@ export type DiagramConnectorRenderGeometry = Readonly<{
 export type DiagramJunctionRenderGeometry = Readonly<{ id: DiagramId; hostEdgeId: DiagramId; point: DiagramPoint; appearance: "filled-dot" | "none"; radius: number }>
 
 export type DiagramHitTestOptions = Readonly<{
-  kinds?: ReadonlyArray<DiagramEntityKind>
+  kinds?: ReadonlyArray<DiagramHitKind>
   radius?: number
 }>
 
 export type DiagramHit = Readonly<{
   id: DiagramId
-  kind: DiagramEntityKind
+  kind: DiagramHitKind
   distance: number
 }>
 
@@ -726,7 +727,8 @@ export type DiagramInteractionSnapshot = Readonly<{
   bezierCreationPreview: DiagramBezierCreationPreview | null
   bezierHandlePreview: DiagramBezierHandlePreview | null
   portCreationPreview: DiagramPortCreationPreview | null
-  portAnchorEditPreview: DiagramPortAnchorEditPreview | null
+  /** Optional for compatibility with third-party interaction snapshot adapters predating Port anchor editing. */
+  portAnchorEditPreview?: DiagramPortAnchorEditPreview | null
   edgeWaypointPreview: Readonly<{ id: DiagramId; points: ReadonlyArray<DiagramPoint> }> | null
   pathVertexPreview: Readonly<{ id: DiagramId; index: number; point: DiagramPoint }> | null
   marquee: DiagramRect | null
