@@ -1,0 +1,7 @@
+{
+  "name": "@affino/dockview-core", "version": "0.1.0", "author": "Anton Pavlov <a.pavlov@affino.dev>", "type": "module",
+  "description": "Headless serializable split and docking workspace layout engine",
+  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } }, "main": "dist/index.js", "types": "dist/index.d.ts", "module": "dist/index.js", "files": ["dist"], "sideEffects": false,
+  "scripts": { "build": "tsc -p tsconfig.json", "test": "pnpm run build && vitest run", "bench": "pnpm run build && node ./bench/split-layout.mjs" }, "license": "MIT", "devDependencies": { "vitest": "^4.0.18" },
+  "repository": { "type": "git", "url": "git+https://github.com/affinio/affinio.git", "directory": "packages/dockview-core" }, "homepage": "https://github.com/affinio/affinio/tree/main/packages/dockview-core#readme", "bugs": { "url": "https://github.com/affinio/affinio/issues" }, "keywords": ["affino", "core", "headless", "workspace", "dockview"]
+}
