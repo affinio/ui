@@ -5,14 +5,50 @@ export type DockviewPanelComponents = Readonly<Record<string, Component>>
 export type DockviewRenderPolicy = "eager" | "lazy" | "active-only"
 export type DockviewBeforeClose = (panelId: string) => boolean | Promise<boolean>
 export type DockviewHeaderActions = Readonly<{ groupId: string; collapsed: boolean; maximized: boolean; canCollapse: boolean; canMaximize: boolean; collapse(size?: number): void; expand(): void; maximize(): void; restore(): void }>
-type GroupView = { id: string; panelIds: readonly string[]; active: string | null }
+export type DockviewHeaderTabBindings = Readonly<{
+  type: "button"
+  role: "tab"
+  tabindex: number
+  "aria-selected": "true" | "false"
+  "aria-disabled"?: "true"
+  "aria-label": string
+  "aria-controls": string
+  "data-panel-id": string
+  "data-dock-tab": string
+  class: Readonly<Record<string, boolean>>
+  onPointerdown(event: PointerEvent): void
+  onClick(event: MouseEvent): void
+  onKeydown(event: KeyboardEvent): void
+}>
+export type DockviewHeaderTab = Readonly<{
+  panelId: string
+  title: string
+  active: boolean
+  dirty: boolean
+  disabled: boolean
+  closable: boolean
+  icon?: string
+  accessibleLabel: string
+  bindings: DockviewHeaderTabBindings
+  activate(event?: MouseEvent): void
+  close(): void
+}>
+export type DockviewGroupHeaderProps = Readonly<{
+  groupId: string
+  panelIds: readonly string[]
+  activePanelId: string | null
+  actions: DockviewHeaderActions
+  tabs: readonly DockviewHeaderTab[]
+  tablistProps: Readonly<{ role: "tablist"; "aria-orientation": "horizontal"; "aria-label": string; "data-dock-position": "center"; "data-dock-target": string }>
+}>
+type GroupView = { id: string; panelIds: readonly string[]; active: string | null; showHeader?: boolean }
 type DragState = { panelId: string; sourceGroupId: string; pointerId: number; startX: number; startY: number; clientX: number; clientY: number; rootX: number; rootY: number; active: boolean; targetGroupId: string | null; position: DockPosition | null; insertionIndex?: number; candidate: DockCandidate | null; origin: HTMLElement; originalUserSelect: string }
 type SplitDrag = { split: DockSplitNode; childIndex: number; pointerId: number; startCoordinate: number; startSize: number; candidate: DockResizeCandidate | null; origin: HTMLElement; originalUserSelect: string }
 const positions: readonly DockPosition[] = ["center", "left", "right", "top", "bottom"]
 
 export const AffinoDockview = defineComponent({
   name: "AffinoDockview",
-  slots: Object as SlotsType<{ headerActions?: (actions: DockviewHeaderActions) => VNode[] }>,
+  slots: Object as SlotsType<{ headerActions?: (actions: DockviewHeaderActions) => VNode[]; groupHeader?: (header: DockviewGroupHeaderProps) => VNode[] }>,
   props: {
     engine: { type: Object as PropType<DockviewEngine>, required: true },
     panels: { type: Object as PropType<DockviewPanelComponents>, required: true },
@@ -20,6 +56,7 @@ export const AffinoDockview = defineComponent({
     splitterSize: { type: Number, default: 5 },
     collapsedSize: { type: Number, default: 28 },
     dragThreshold: { type: Number, default: 5 },
+    showGroupHeaders: { type: Boolean, default: true },
     renderPolicies: { type: Object as PropType<Readonly<Record<string, DockviewRenderPolicy>>>, default: () => ({}) },
     beforeClose: { type: Function as PropType<DockviewBeforeClose>, default: undefined },
   },
@@ -40,7 +77,7 @@ export const AffinoDockview = defineComponent({
     let isDisposed = false
     const groupsFor = (rootNode: typeof snapshot.value.layout.root): GroupView[] => {
       const groups: GroupView[] = []
-      const walk = (node: typeof snapshot.value.layout.root) => { if (!node) return; if (node.type === "tabs") groups.push({ id: node.id, panelIds: node.panelIds, active: node.activePanelId }); else node.children.forEach(walk) }
+      const walk = (node: typeof snapshot.value.layout.root) => { if (!node) return; if (node.type === "tabs") groups.push({ id: node.id, panelIds: node.panelIds, active: node.activePanelId, showHeader: node.showHeader }); else node.children.forEach(walk) }
       walk(rootNode)
       return groups
     }
@@ -62,10 +99,12 @@ export const AffinoDockview = defineComponent({
     const applyRects = () => {
       if (!root.value) return
       const resolved = resizeCandidate.value?.resolved ?? props.engine.getResolvedLayout({ x: 0, y: 0, ...measured.value }, props.splitterSize)
+      const headerVisibility = new Map(groups.value.map(group => [group.id, group.showHeader ?? props.showGroupHeaders]))
       const visit = (nodes: readonly DockResolvedNode[]) => nodes.forEach(node => {
         const element = Array.from(root.value?.querySelectorAll<HTMLElement>("[data-group-id]") ?? []).find(candidate => candidate.dataset.groupId === node.id)
         if (element) Object.assign(element.style, { left: `${node.rect.x}px`, top: `${node.rect.y}px`, width: `${node.rect.width}px`, height: `${node.rect.height}px`, display: node.visible === false ? "none" : "" })
-        root.value?.querySelectorAll<HTMLElement>("[data-panel-group]").forEach(host => { if (host.dataset.panelGroup === node.id) Object.assign(host.style, { left: `${node.rect.x}px`, top: `${node.rect.y + 30}px`, width: `${node.rect.width}px`, height: `${Math.max(0, node.rect.height - 30)}px`, display: node.visible === false || node.collapsed ? "none" : host.dataset.panelActive === "true" ? "block" : "none" }) })
+        const headerHeight = headerVisibility.get(node.id) ? 30 : 0
+        root.value?.querySelectorAll<HTMLElement>("[data-panel-group]").forEach(host => { if (host.dataset.panelGroup === node.id) Object.assign(host.style, { left: `${node.rect.x}px`, top: `${node.rect.y + headerHeight}px`, width: `${node.rect.width}px`, height: `${Math.max(0, node.rect.height - headerHeight)}px`, display: node.visible === false || node.collapsed ? "none" : host.dataset.panelActive === "true" ? "block" : "none" }) })
         if (node.children) visit(node.children)
       })
       visit(resolved)
@@ -254,6 +293,7 @@ export const AffinoDockview = defineComponent({
       else if (current.active) cancel()
     }, { flush: "sync" })
     watch(preview, () => void nextTick(applyRects))
+    watch([() => props.showGroupHeaders, groups], () => void nextTick(applyRects), { flush: "post" })
     onMounted(() => { measure(); if (typeof ResizeObserver !== "undefined" && root.value) { observer = new ResizeObserver(measure); observer.observe(root.value) } else window.addEventListener("resize", measure) })
     onBeforeUnmount(() => { isDisposed = true; closeRequests.clear(); cancel(); finishResize(false); stopInvalidationWatch(); observer?.disconnect(); subscription.unsubscribe(); window.removeEventListener("resize", measure) })
     expose({ engine: props.engine, cancelDock: cancel })
@@ -276,17 +316,23 @@ export const AffinoDockview = defineComponent({
         })
         const fallbackActions = [collapsed ? h("button", { type: "button", title: `Expand region ${group.id}`, "aria-label": `Expand region ${group.id}`, onClick: actions.expand }, "›") : h("button", { type: "button", title: `Collapse region ${group.id}`, "aria-label": `Collapse region ${group.id}`, disabled: !canCollapse, onClick: () => actions.collapse() }, "−"), maximized ? h("button", { type: "button", title: "Restore workspace presentation", "aria-label": "Restore workspace presentation", onClick: actions.restore }, "↙") : h("button", { type: "button", title: `Maximize group ${group.id}`, "aria-label": `Maximize group ${group.id}`, disabled: !canMaximize, onClick: actions.maximize }, "□")]
         const zones = positions.map(position => h("div", { key: position, class: ["affino-dock-zone", `is-${position}`, { "is-active": drag.value?.targetGroupId === group.id && drag.value.position === position, "is-invalid": drag.value?.targetGroupId === group.id && drag.value.position === position && drag.value.candidate?.result.status === "rejected" }], "data-dock-position": position, "data-dock-target": group.id, "aria-hidden": "true" }))
-        const tabs = group.panelIds.map((id, tabIndex) => {
+        const tabs = group.panelIds.map((id, tabIndex): DockviewHeaderTab => {
           const definition = props.engine.getPanelDefinition(id), title = definition?.title ?? id
           const insertion = drag.value?.targetGroupId === group.id && drag.value.position === "center" ? drag.value.insertionIndex : undefined
-          const tab = h("button", { key: id, type: "button", role: "tab", tabindex: id === group.active ? 0 : -1, "aria-selected": id === group.active ? "true" : "false", "aria-disabled": definition?.disabled ? "true" : undefined, "aria-label": definition?.accessibleLabel ?? title, "aria-controls": `${props.workspaceId}-panel-${escapeId(id)}`, "data-panel-id": id, "data-dock-tab": id, class: { "is-dirty": definition?.dirty, "is-drag-source": drag.value?.active && drag.value.panelId === id, "is-insertion-before": insertion === tabIndex, "is-insertion-after": insertion === tabIndex + 1 }, onPointerdown: (event: PointerEvent) => startPointer(id, group.id, event), onClick: (event: MouseEvent) => { if (!definition?.disabled) activateTab(id, event) }, onKeydown: (event: KeyboardEvent) => keyTab(group, id, event) }, [definition?.icon ? h("span", { class: "affino-dock-tab-icon", "aria-hidden": "true" }, definition.icon) : null, h("span", { class: "affino-dock-tab-label", title }, title), definition?.dirty ? h("span", { class: "affino-dock-tab-dirty", "aria-label": "Unsaved changes" }, "●") : null])
-          const close = definition?.closable === false ? null : h("button", { type: "button", class: "affino-dock-tab-close", "data-dock-close": "", "aria-label": `Close ${title}`, disabled: closeRequests.has(id), onPointerdown: (event: PointerEvent) => event.stopPropagation(), onClick: (event: MouseEvent) => { event.stopPropagation(); void closeTab(id) } }, "×")
-          return h("div", { key: id, class: "affino-dock-tab-item" }, [tab, ...(close ? [close] : [])])
+          const activate = (event?: MouseEvent) => { if (!definition?.disabled) { if (event) activateTab(id, event); else props.engine.dispatch({ type: "activatePanel", panelId: id }) } }
+          const bindings: DockviewHeaderTabBindings = Object.freeze({ type: "button", role: "tab", tabindex: id === group.active ? 0 : -1, "aria-selected": id === group.active ? "true" : "false", ...(definition?.disabled ? { "aria-disabled": "true" as const } : {}), "aria-label": definition?.accessibleLabel ?? title, "aria-controls": `${props.workspaceId}-panel-${escapeId(id)}`, "data-panel-id": id, "data-dock-tab": id, class: Object.freeze({ "is-dirty": !!definition?.dirty, "is-drag-source": !!(drag.value?.active && drag.value.panelId === id), "is-insertion-before": !!(insertion === tabIndex), "is-insertion-after": !!(insertion === tabIndex + 1) }),
+            onPointerdown: (event: PointerEvent) => startPointer(id, group.id, event), onClick: (event: MouseEvent) => activate(event), onKeydown: (event: KeyboardEvent) => keyTab(group, id, event) })
+          return Object.freeze({ panelId: id, title, active: id === group.active, dirty: !!definition?.dirty, disabled: !!definition?.disabled, closable: definition?.closable !== false, ...(definition?.icon ? { icon: definition.icon } : {}), accessibleLabel: definition?.accessibleLabel ?? title, bindings, activate, close: () => { void closeTab(id) } })
         })
+        const defaultTabs = tabs.map(tab => h("div", { key: tab.panelId, class: "affino-dock-tab-item" }, [h("button", { ...tab.bindings }, [tab.icon ? h("span", { class: "affino-dock-tab-icon", "aria-hidden": "true" }, tab.icon) : null, h("span", { class: "affino-dock-tab-label", title: tab.title }, tab.title), tab.dirty ? h("span", { class: "affino-dock-tab-dirty", "aria-label": "Unsaved changes" }, "●") : null]), ...(tab.closable ? [h("button", { type: "button", class: "affino-dock-tab-close", "data-dock-close": "", "aria-label": `Close ${tab.title}`, disabled: closeRequests.has(tab.panelId), onPointerdown: (event: PointerEvent) => event.stopPropagation(), onClick: (event: MouseEvent) => { event.stopPropagation(); tab.close() } }, "×")] : [])]))
         const active = group.active ?? group.panelIds[0] ?? ""
         const activeDefinition = props.engine.getPanelDefinition(active)
         const overflow = h("div", { class: "affino-dock-overflow" }, [h("label", { class: "affino-dock-overflow-label" }, [h("span", { class: "affino-dock-visually-hidden" }, `All tabs in ${group.id}`), h("select", { "aria-label": `All tabs in ${group.id}`, title: activeDefinition?.title ?? active, value: active, onChange: (event: Event) => { const id = (event.target as HTMLSelectElement).value; if (id) { props.engine.dispatch({ type: "activatePanel", panelId: id }); void nextTick(() => root.value?.querySelector<HTMLElement>(`[data-panel-id="${escapeId(id)}"][role="tab"]`)?.scrollIntoView?.({ block: "nearest", inline: "nearest" })) } } }, group.panelIds.map(id => h("option", { key: id, value: id, disabled: props.engine.getPanelDefinition(id)?.disabled }, props.engine.getPanelDefinition(id)?.title ?? id)))]), activeDefinition?.closable === false ? null : h("button", { type: "button", class: "affino-dock-overflow-close", "aria-label": `Close selected tab ${activeDefinition?.title ?? active}`, onClick: () => { void closeTab(active) } }, "×")])
-        return h("section", { key: group.id, class: ["affino-dock-group", { "is-drop-target": drag.value?.targetGroupId === group.id, "is-collapsed": collapsed, "is-maximized": maximized }], "data-group-id": group.id, "data-visible": String(view?.visible !== false), "data-collapsed": String(collapsed) }, [h("div", { class: "affino-dock-tab-header" }, [h("div", { class: "affino-dock-tabs", role: "tablist", "aria-orientation": "horizontal", "aria-label": `Workspace group ${group.id}`, "data-dock-position": "center", "data-dock-target": group.id }, tabs), overflow, h("div", { class: "affino-dock-header-actions" }, slots.headerActions ? slots.headerActions(actions) : fallbackActions)]), ...zones])
+        const tablistProps = Object.freeze({ role: "tablist" as const, "aria-orientation": "horizontal" as const, "aria-label": `Workspace group ${group.id}`, "data-dock-position": "center" as const, "data-dock-target": group.id })
+        const headerProps: DockviewGroupHeaderProps = Object.freeze({ groupId: group.id, panelIds: group.panelIds, activePanelId: group.active, actions, tabs: Object.freeze(tabs), tablistProps })
+        const showHeader = group.showHeader ?? props.showGroupHeaders
+        const header = !showHeader ? null : h("div", { class: "affino-dock-tab-header", "data-group-header": group.id }, slots.groupHeader ? slots.groupHeader(headerProps) : [h("div", { class: "affino-dock-tabs", ...tablistProps }, defaultTabs), overflow, h("div", { class: "affino-dock-header-actions" }, slots.headerActions ? slots.headerActions(actions) : fallbackActions)])
+        return h("section", { key: group.id, class: ["affino-dock-group", { "is-drop-target": drag.value?.targetGroupId === group.id, "is-collapsed": collapsed, "is-maximized": maximized }], "data-group-id": group.id, "data-visible": String(view?.visible !== false), "data-collapsed": String(collapsed), style: { "--affino-dock-header-height": showHeader ? "30px" : "0px" } }, [header, ...zones])
       })
       const contents = groups.value.flatMap(group => group.panelIds.map(id => {
         const component = props.panels[id]
@@ -295,7 +341,8 @@ export const AffinoDockview = defineComponent({
         const renderContent = !(policy === "active-only" && !active || policy === "lazy" && !mountedPanels.has(id) && !active)
         if (renderContent) mountedPanels.add(id)
         const resolved = resolvedById(group.id)
-        return h("div", { key: id, id: `${props.workspaceId}-panel-${escapeId(id)}`, class: "affino-dock-panel-host", style: { display: active && resolved?.visible !== false && !resolved?.collapsed ? "block" : "none" }, "data-panel-active": String(active), "data-panel-id": id, "data-panel-group": group.id, "data-render-policy": policy, "data-rendered": String(renderContent) }, renderContent ? [component ? h(markRaw(toRaw(component))) : h("div", { role: "status" }, "Panel component is not registered")] : [])
+        const headerHeight = (group.showHeader ?? props.showGroupHeaders) ? 30 : 0
+        return h("div", { key: id, id: `${props.workspaceId}-panel-${escapeId(id)}`, class: "affino-dock-panel-host", style: { left: `${resolved?.rect.x ?? 0}px`, top: `${(resolved?.rect.y ?? 0) + headerHeight}px`, width: `${resolved?.rect.width ?? 0}px`, height: `${Math.max(0, (resolved?.rect.height ?? 0) - headerHeight)}px`, display: active && resolved?.visible !== false && !resolved?.collapsed ? "block" : "none" }, "data-panel-active": String(active), "data-panel-id": id, "data-panel-group": group.id, "data-render-policy": policy, "data-rendered": String(renderContent) }, renderContent ? [component ? h(markRaw(toRaw(component))) : h("div", { role: "status" }, "Panel component is not registered")] : [])
       }))
       const splitters: VNode[] = []
       const visitSplitters = (node: typeof renderLayout.value.root, resolved: DockResolvedNode | null) => {

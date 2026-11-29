@@ -105,6 +105,25 @@ The visible splitter thickness and hit target are independently customizable wit
 
 Tab-group presentation actions use the same engine commands as application controls: `collapseRegion(groupId, size?)`, `expandRegion(groupId)`, `maximizeGroup(groupId)`, and `restorePresentation()`. The default `headerActions` controls expose collapse/expand and maximize/restore. Supply a scoped `headerActions` slot to render application controls; its immutable object provides `groupId`, `collapsed`, `maximized`, eligibility flags, and callbacks. `collapsedSize` sets the default rail content size (28 px); pass zero to collapse to zero content size. Zero-size regions can always be recovered through a consumer control or engine command. Maximize hides sibling groups without deactivating their tabs or discarding canonical layout mutations. Collapse and maximize retain panel hosts according to the existing render policy.
 
+Group headers are visible by default. Set `showGroupHeaders="false"` to omit headers and give each panel host the full resolved group height. A tab-group layout node can override this default with the serializable `showHeader: true | false` field; `group.showHeader ?? showGroupHeaders` determines visibility. Hidden headers have no tab, action, or overflow controls in the DOM, and their drop zones use the full group bounds.
+
+The scoped `groupHeader` slot replaces the default header content whenever that group's header is visible. It receives `groupId`, readonly `panelIds`, reactive `activePanelId`, `actions`, tab descriptors, and `tablistProps`. Each tab descriptor includes stable `panelId`, current title/state, `activate()`, `close()`, and typed `bindings` for a native button. Bind `tablistProps` to the tablist and `tab.bindings` to each tab button to retain tab semantics, keyboard activation, and drag/drop hit testing. Use `tab.close()` to keep the normal close guard and close request behavior. `actions` provides collapse, expand, maximize, and restore callbacks. When `groupHeader` is supplied, `headerActions` is not rendered or invoked; render controls from `actions` in the custom header instead. Without `groupHeader`, the current default header remains unchanged and `headerActions` continues to replace only its action controls.
+
+```vue
+<AffinoDockview :engine="engine" :panels="panels">
+  <template #groupHeader="header">
+    <div class="affino-dock-tabs" v-bind="header.tablistProps">
+      <button v-for="tab in header.tabs" :key="tab.panelId" v-bind="tab.bindings">
+        {{ tab.title }}
+      </button>
+    </div>
+    <button type="button" @click="header.actions.maximize()">Maximize</button>
+  </template>
+</AffinoDockview>
+```
+
+Custom headers own their visual markup and must bind the supplied tab props to preserve built-in interactions. Their content is hosted in the normal 30 px group-header strip; the slot does not change Dockview's layout topology or panel instance ownership.
+
 Panel component vnodes use stable instance keys and live as keyed hosts in the Dockview root rather than under group subtrees, so moving a panel between groups does not reparent its component. `renderPolicies` is a runtime-only map keyed by panel instance ID: `eager` (default) mounts every open panel and retains it while open; `lazy` mounts on first activation and retains it while open; `active-only` mounts only the active tab and disposes on deactivation. Closing disposes the Vue host. Reopening mounts a fresh component instance. Resizing, tab reorder, and docking do not remount retained hosts.
 
 Panel definitions can be changed through the Core engine's `registerPanel`, `updatePanelMetadata`, and `unregisterPanel` methods. The `panels` prop maps panel instance IDs to Vue components; multiple IDs may map to the same component definition. `title`, `icon`, `accessibleLabel`, `dirty`, `disabled`, and `closable` are presentation metadata. Dirty state remains application-owned. Metadata updates rerender headers without recreating panel content. An open definition cannot be unregistered; close it first.

@@ -5,6 +5,123 @@ import { createDockviewEngine } from "@affino/dockview-core"
 import { AffinoDockview } from "../dockview.js"
 
 describe("AffinoDockview", () => {
+  it("keeps the default header, hides it without shrinking panel content, and reacts without remounting panels", async () => {
+    const mounted = vi.fn(), unmounted = vi.fn()
+    const Panel = defineComponent({ setup() { onMounted(mounted); onUnmounted(unmounted); return () => h("div", "stable panel") } })
+    const engine = createDockviewEngine({ panels: [{ id: "a" }], layout: { version: 1, root: { id: "group", type: "tabs", panelIds: ["a"], activePanelId: "a" } } })
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, left: 0, top: 0, right: 640, bottom: 360, width: 640, height: 360, toJSON: () => ({}) } as DOMRect)
+    const wrapper = mount(AffinoDockview, { attachTo: document.body, props: { engine, panels: { a: Panel } } })
+    const host = wrapper.get('.affino-dock-panel-host[data-panel-id="a"]'), content = host.element.firstElementChild
+    expect(wrapper.get(".affino-dock-tab-header").exists()).toBe(true)
+    expect(wrapper.get('[role="tab"]').attributes("aria-selected")).toBe("true")
+    await wrapper.setProps({ showGroupHeaders: false })
+    await nextTick()
+    expect(wrapper.find(".affino-dock-tab-header").exists()).toBe(false)
+    expect(wrapper.find('[role="tab"]').exists()).toBe(false)
+    const hiddenHost = wrapper.get('.affino-dock-panel-host[data-panel-id="a"]')
+    expect(hiddenHost.element.style.top).toBe("0px")
+    expect(hiddenHost.element.style.height).toBe("360px")
+    expect(hiddenHost.element.firstElementChild).toBe(content)
+    await wrapper.setProps({ showGroupHeaders: true })
+    await nextTick()
+    expect(wrapper.find(".affino-dock-tab-header").exists()).toBe(true)
+    expect(wrapper.get('.affino-dock-panel-host[data-panel-id="a"]').element.firstElementChild).toBe(content)
+    expect(mounted).toHaveBeenCalledTimes(1)
+    expect(unmounted).not.toHaveBeenCalled()
+    wrapper.unmount(); engine.dispose(); rect.mockRestore()
+    expect(unmounted).toHaveBeenCalledTimes(1)
+  })
+
+  it("renders custom group headers with reactive tabs, accessible bindings, actions, and per-group visibility", async () => {
+    const engine = createDockviewEngine({ panels: [{ id: "a", title: "Alpha" }, { id: "b", title: "Beta" }, { id: "c", title: "Gamma" }], layout: { version: 1, root: { id: "root", type: "split", axis: "x", children: [{ id: "group", type: "tabs", panelIds: ["a", "b"], activePanelId: "a" }, { id: "other", type: "tabs", panelIds: ["c"], activePanelId: "c" }], sizes: [{ mode: "flex", value: 1 }, { mode: "flex", value: 1 }] } } })
+    const wrapper = mount(AffinoDockview, { props: { engine, panels: { a: defineComponent({ render: () => h("div", "A") }), b: defineComponent({ render: () => h("div", "B") }), c: defineComponent({ render: () => h("div", "C") }) }, showGroupHeaders: true }, slots: {
+      headerActions: () => h("span", { "data-testid": "legacy-actions" }),
+      groupHeader: (header: import("../dockview.js").DockviewGroupHeaderProps) => h("header", { "data-custom-header": header.groupId }, [
+        h("div", { ...header.tablistProps }, header.tabs.map(tab => h("button", { ...tab.bindings, key: tab.panelId }, tab.title))),
+        h("output", { "data-active-panel": "" }, header.activePanelId ?? "none"),
+        h("button", { "aria-label": "Custom collapse", onClick: () => header.actions.collapse(0) }, "Collapse"),
+        h("button", { "aria-label": "Custom expand", onClick: () => header.actions.expand() }, "Expand"),
+        h("button", { "aria-label": "Custom maximize", onClick: () => header.actions.maximize() }, "Maximize"),
+        h("button", { "aria-label": "Custom restore", onClick: () => header.actions.restore() }, "Restore"),
+        h("button", { "aria-label": "Custom close", onClick: () => header.tabs[0]?.close() }, "Close"),
+      ]),
+    } })
+    expect(wrapper.get('[data-custom-header="group"]').exists()).toBe(true)
+    expect(wrapper.find(".affino-dock-tabs").exists()).toBe(false)
+    expect(wrapper.find('[data-testid="legacy-actions"]').exists()).toBe(false)
+    const tabs = wrapper.findAll('[data-custom-header="group"] [role="tab"]')
+    expect(tabs.map(tab => tab.attributes("aria-label"))).toEqual(["Alpha", "Beta"])
+    expect(tabs[0]!.attributes("tabindex")).toBe("0")
+    expect(tabs[1]!.attributes("tabindex")).toBe("-1")
+    await tabs[0]!.trigger("keydown", { key: "ArrowRight" })
+    await nextTick()
+    expect(wrapper.get("output").text()).toBe("b")
+    expect(wrapper.get('[data-panel-id="b"][role="tab"]').attributes("tabindex")).toBe("0")
+    await wrapper.get('[aria-label="Custom collapse"]').trigger("click")
+    expect(engine.getSnapshot().collapsedRegions).toEqual([{ nodeId: "group", size: 0 }])
+    await wrapper.get('[aria-label="Custom expand"]').trigger("click")
+    expect(engine.getSnapshot().collapsedRegions).toEqual([])
+    await wrapper.get('[aria-label="Custom maximize"]').trigger("click")
+    expect(engine.getSnapshot().maximizedGroupId).toBe("group")
+    await wrapper.get('[aria-label="Custom restore"]').trigger("click")
+    expect(engine.getSnapshot().maximizedGroupId).toBeNull()
+    await wrapper.get('[aria-label="Custom close"]').trigger("click")
+    expect(engine.getPanelLocation("a")).toBeNull()
+    await wrapper.setProps({ showGroupHeaders: false })
+    await nextTick()
+    expect(wrapper.find('[data-custom-header="group"]').exists()).toBe(false)
+    await wrapper.setProps({ showGroupHeaders: true })
+    await nextTick()
+    expect(wrapper.find('[data-custom-header="group"]').exists()).toBe(true)
+    wrapper.unmount(); engine.dispose()
+  })
+
+  it("keeps Dockview splitter resizing active with headerless full-height panel hosts", async () => {
+    const engine = createDockviewEngine({ panels: [{ id: "a" }, { id: "b" }], layout: { version: 1, root: { id: "root", type: "split", axis: "x", children: [{ id: "left", type: "tabs", panelIds: ["a"], activePanelId: "a" }, { id: "right", type: "tabs", panelIds: ["b"], activePanelId: "b" }], sizes: [{ mode: "fixed", value: 200 }, { mode: "flex", value: 1 }] } } })
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, left: 0, top: 0, right: 640, bottom: 360, width: 640, height: 360, toJSON: () => ({}) } as DOMRect)
+    const wrapper = mount(AffinoDockview, { attachTo: document.body, props: { engine, panels: { a: defineComponent({ render: () => h("div", "A") }), b: defineComponent({ render: () => h("div", "B") }) }, showGroupHeaders: false } })
+    const host = wrapper.get('.affino-dock-panel-host[data-panel-id="a"]'), child = host.element.firstElementChild
+    await nextTick()
+    expect(host.element.style.top).toBe("0px")
+    expect(host.element.style.height).toBe("360px")
+    const before = engine.getSnapshot().layout.root
+    await wrapper.get('[role="separator"]').trigger("keydown", { key: "ArrowRight" })
+    await nextTick()
+    expect(engine.getSnapshot().layout.root).not.toBe(before)
+    expect(wrapper.get('.affino-dock-panel-host[data-panel-id="a"]').element.firstElementChild).toBe(child)
+    wrapper.unmount(); engine.dispose(); rect.mockRestore()
+  })
+
+  it("uses serialized group showHeader values over the global default", () => {
+    const engine = createDockviewEngine({ panels: [{ id: "a" }, { id: "b" }], layout: { version: 1, root: { id: "root", type: "split", axis: "x", children: [{ id: "left", type: "tabs", panelIds: ["a"], activePanelId: "a", showHeader: false }, { id: "right", type: "tabs", panelIds: ["b"], activePanelId: "b", showHeader: true }], sizes: [{ mode: "flex", value: 1 }, { mode: "flex", value: 1 }] } } })
+    const wrapper = mount(AffinoDockview, { props: { engine, panels: { a: defineComponent({ render: () => h("div", "A") }), b: defineComponent({ render: () => h("div", "B") }) }, showGroupHeaders: false } })
+    expect(wrapper.find('[data-group-header="left"]').exists()).toBe(false)
+    expect(wrapper.find('[data-group-header="right"]').exists()).toBe(true)
+    wrapper.unmount(); engine.dispose()
+  })
+
+  it("preserves docking behavior when a custom group header binds the provided tab props", async () => {
+    const engine = createDockviewEngine({
+      panels: [{ id: "a" }, { id: "b" }],
+      layout: { version: 1, root: { id: "root", type: "split", axis: "x", children: [{ id: "one", type: "tabs", panelIds: ["a"], activePanelId: "a" }, { id: "two", type: "tabs", panelIds: ["b"], activePanelId: "b" }], sizes: [{ mode: "flex", value: 1 }, { mode: "flex", value: 1 }] } },
+    })
+    const wrapper = mount(AffinoDockview, {
+      props: { engine, panels: { a: defineComponent({ render: () => h("div", "A") }), b: defineComponent({ render: () => h("div", "B") }) } },
+      slots: { groupHeader: (header: import("../dockview.js").DockviewGroupHeaderProps) => h("div", { class: "affino-dock-tabs", ...header.tablistProps }, header.tabs.map(tab => h("button", { ...tab.bindings, key: tab.panelId }, tab.title))) },
+    })
+    const target = wrapper.get('[data-dock-tab="b"]'), original = document.elementFromPoint
+    Object.defineProperty(document, "elementFromPoint", { configurable: true, value: () => target.element })
+    wrapper.get('[data-dock-tab="a"]').element.dispatchEvent(pointer("pointerdown", 30, 20, 20))
+    window.dispatchEvent(pointer("pointermove", 30, 40, 20))
+    await nextTick()
+    window.dispatchEvent(pointer("pointerup", 30, 40, 20))
+    await nextTick()
+    expect(engine.getPanelLocation("a")).toBe("two")
+    expect(engine.getSnapshot().layout.root).toMatchObject({ type: "tabs", panelIds: expect.arrayContaining(["a", "b"]) })
+    if (original) Object.defineProperty(document, "elementFromPoint", { configurable: true, value: original }); else delete (document as Partial<Document>).elementFromPoint
+    wrapper.unmount(); engine.dispose()
+  })
+
   it("supports lazy mounting, retained inactive state, overflow activation, and metadata updates", async () => {
     const mountedA = vi.fn(), mountedB = vi.fn()
     const PanelA = defineComponent({ setup() { onMounted(mountedA); return () => h("input", { value: "A" }) } })
