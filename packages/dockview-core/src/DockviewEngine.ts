@@ -122,7 +122,7 @@ export function createDockviewEngine(options: { layout?: DockLayout; panels?: re
       const currentResolved = layout.root ? resolvePresentation(container, splitterSize) : []
       const target = findResolved(currentResolved, splitId)
       if (maximizedGroupId) return Object.freeze({ revision, layout, resolved: freezeResolved(currentResolved), command: { status: "rejected", reason: "presentation-restricted" } satisfies DockCommandResult })
-      if (!Number.isFinite(size) || size < 0) return Object.freeze({ revision, layout, resolved: freezeResolved(currentResolved), command: { status: "rejected", reason: "invalid-size" } satisfies DockCommandResult })
+      if (!Number.isFinite(size) || size < 0 && options?.mode !== "cascade") return Object.freeze({ revision, layout, resolved: freezeResolved(currentResolved), command: { status: "rejected", reason: "invalid-size" } satisfies DockCommandResult })
       if (!target || target.type !== "split") return Object.freeze({ revision, layout, resolved: freezeResolved(currentResolved), command: { status: "rejected", reason: "invalid-resize-target" } satisfies DockCommandResult })
       if (target.visible === false || target.children?.some(child => child.collapsed)) return Object.freeze({ revision, layout, resolved: freezeResolved(currentResolved), command: { status: "rejected", reason: "presentation-restricted" } satisfies DockCommandResult })
       if (target.constraints?.feasible === false) return Object.freeze({ revision, layout, resolved: freezeResolved(currentResolved), command: { status: "rejected", reason: "infeasible-layout" } satisfies DockCommandResult })
@@ -138,22 +138,32 @@ export function createDockviewEngine(options: { layout?: DockLayout; panels?: re
         const axisSize = (index: number) => current.axis === "x" ? resolvedChildren[index]!.rect.width : resolvedChildren[index]!.rect.height
         const childSizes = current.children.map((_, index) => axisSize(index))
         const bounds = current.children.map((_, index) => childBounds(current, index, definitions, safeSplitter(splitterSize)))
-        const targetSize = Math.max(bounds[childIndex]!.min, Math.min(bounds[childIndex]!.max, size))
-        const delta = targetSize - currentFirst
-        let remaining = Math.abs(delta)
-        const direction = delta > 0 ? -1 : 1
-        const nextSizes = [...childSizes]
-        for (let index = childIndex + 1; index < nextSizes.length && remaining > 1e-7; index++) {
-          const min = current.sizes[index]!.resizable === false ? nextSizes[index]! : bounds[index]!.min
-          const max = current.sizes[index]!.resizable === false ? nextSizes[index]! : bounds[index]!.max
-          const capacity = direction < 0 ? nextSizes[index]! - min : max - nextSizes[index]!
-          const applied = Math.min(remaining, Math.max(0, capacity))
-          nextSizes[index] = nextSizes[index]! + direction * applied
-          remaining -= applied
+        const delta = size - currentFirst
+        const direction = Math.sign(delta)
+        if (direction === 0) return Object.freeze({ revision, layout, resolved: freezeResolved(currentResolved), command: { status: "unchanged" } satisfies DockCommandResult })
+        const capacity = (index: number, direction: number) => {
+          if (current.sizes[index]!.resizable === false) return 0
+          return Math.max(0, direction > 0 ? bounds[index]!.max - childSizes[index]! : childSizes[index]! - bounds[index]!.min)
         }
-        const appliedDelta = Math.abs(delta) - remaining
-        nextSizes[childIndex] = currentFirst + Math.sign(delta) * appliedDelta
-        if (Math.abs(appliedDelta) < 1e-7) return Object.freeze({ revision, layout, resolved: freezeResolved(currentResolved), command: { status: "unchanged" } satisfies DockCommandResult })
+        let leftCapacity = 0
+        for (let index = childIndex; index >= 0; index--) leftCapacity += capacity(index, direction)
+        let rightCapacity = 0
+        for (let index = childIndex + 1; index < childSizes.length; index++) rightCapacity += capacity(index, -direction)
+        const amount = Math.min(Math.abs(delta), leftCapacity, rightCapacity)
+        if (amount < 1e-7) return Object.freeze({ revision, layout, resolved: freezeResolved(currentResolved), command: { status: "unchanged" } satisfies DockCommandResult })
+        const nextSizes = [...childSizes]
+        let leftRemaining = amount
+        for (let index = childIndex; index >= 0 && leftRemaining > 1e-7; index--) {
+          const applied = Math.min(leftRemaining, capacity(index, direction))
+          nextSizes[index] = nextSizes[index]! + direction * applied
+          leftRemaining -= applied
+        }
+        let rightRemaining = amount
+        for (let index = childIndex + 1; index < nextSizes.length && rightRemaining > 1e-7; index++) {
+          const applied = Math.min(rightRemaining, capacity(index, -direction))
+          nextSizes[index] = nextSizes[index]! - direction * applied
+          rightRemaining -= applied
+        }
         const flexTotal = current.sizes.reduce((total, spec, index) => total + (spec.mode === "flex" ? nextSizes[index]! : 0), 0)
         const sizes = current.sizes.map((spec, index) => spec.mode === "fixed"
           ? { ...spec, ...(Math.abs(nextSizes[index]! - childSizes[index]!) > 1e-7 ? { value: nextSizes[index]! } : {}) }

@@ -111,6 +111,35 @@ describe("AffinoSplitView", () => {
     disabled.unmount()
   })
 
+  it("cascades SplitView resizing through preceding siblings for pointer and keyboard", async () => {
+    width = 1280
+    const panes: SplitPaneDescriptor[] = [
+      { id: "explorer", size: { mode: "fixed", value: 280, min: 200 } },
+      { id: "editor", size: { mode: "flex", value: 1, min: 200 } },
+      { id: "tools", size: { mode: "fixed", value: 300, min: 200 } },
+    ]
+    const wrapper = mount(AffinoSplitView, { props: { axis: "x", panes, splitterSize: 5 } })
+    await nextTick()
+    const currentWidths = () => panes.map(pane => Number(wrapper.get(`[data-pane-id="${pane.id}"]`).attributes("style").match(/0 0 ([\d.]+)px/)?.[1]))
+    const handle = wrapper.get('[data-splitter-index="1"]')
+    handle.element.dispatchEvent(pointer("pointerdown", 61, 970, 10))
+    handle.element.dispatchEvent(pointer("pointermove", 61, 400, 10))
+    await nextTick()
+    expect(currentWidths()).toEqual([200, 200, 870])
+    expect(wrapper.emitted("layout-change")).toBeUndefined()
+    handle.element.dispatchEvent(pointer("pointerup", 61, 400, 10))
+    await nextTick()
+    expect(currentWidths()).toEqual([200, 200, 870])
+
+    const exposed = wrapper.vm.$.exposed as { engine: { reset(): { status: string } } }
+    exposed.engine.reset(); await nextTick()
+    const keyboardHandle = wrapper.get('[data-splitter-index="1"]')
+    for (let index = 0; index < 57; index++) await keyboardHandle.trigger("keydown", { key: "ArrowLeft" })
+    expect(currentWidths()).toEqual([200, 200, 870])
+    expect(wrapper.emitted("layout-change")).toHaveLength(58)
+    wrapper.unmount()
+  })
+
   it("cleans pointer capture state and selection lock when disposed mid-gesture", async () => {
     const wrapper = mount(AffinoSplitView, { props: { axis: "x", panes: panes() } })
     await nextTick()

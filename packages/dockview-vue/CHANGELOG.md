@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Enable bidirectional sibling cascade for Dockview and AffinoSplitView pointer and keyboard resizing.
+
 ## 0.2.0
 
 - Use cascade resize candidates for pointer and keyboard resizing in Dockview and AffinoSplitView.

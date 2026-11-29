@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Continue cascade resizing through siblings on both sides of the dragged boundary.
+
 ## 0.2.0
 
 - Add opt-in cascade resizing through sibling regions while respecting min/max bounds and preserving fixed/flex sizing modes.

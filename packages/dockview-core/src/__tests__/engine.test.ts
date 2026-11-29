@@ -247,6 +247,31 @@ describe("Dockview Core", () => {
     expect(engine.getResolvedLayout(container, 5)[0]?.children?.map(node => node.rect.width)).toEqual([870, 200, 200])
   })
 
+  it("continues cascade through siblings before the resized boundary", () => {
+    const layout: DockLayout = { version: 1, root: { id: "root", type: "split", axis: "x", children: ["explorer", "editor", "tools"].map(id => ({ id, type: "tabs" as const, panelIds: [id], activePanelId: id })), sizes: [{ mode: "fixed", value: 280, min: 200 }, { mode: "flex", value: 1, min: 200 }, { mode: "fixed", value: 300, min: 200 }] } }
+    const engine = createDockviewEngine({ layout, panels: ["explorer", "editor", "tools"].map(id => ({ id })) })
+    const container = { x: 0, y: 0, width: 1280, height: 800 }
+    const before = engine.getSnapshot()
+    const candidate = engine.getResizeCandidate("root", 1, 120, container, 5, { mode: "cascade" })
+    expect(candidate.command.status).toBe("committed")
+    expect(candidate.resolved[0]?.children?.map(node => node.rect.width)).toEqual([200, 200, 870])
+    expect(engine.getSnapshot()).toBe(before)
+    expect(engine.commitResizeCandidate(candidate).status).toBe("committed")
+    expect(engine.getResolvedLayout(container, 5)[0]?.children?.map(node => node.rect.width)).toEqual([200, 200, 870])
+    engine.reset()
+    const overshot = engine.getResizeCandidate("root", 1, -50, container, 5, { mode: "cascade" })
+    expect(overshot.command.status).toBe("committed")
+    expect(overshot.resolved[0]?.children?.map(node => node.rect.width)).toEqual([200, 200, 870])
+  })
+
+  it("continues positive boundary movement into earlier siblings after the adjacent maximum", () => {
+    const layout: DockLayout = { version: 1, root: { id: "root", type: "split", axis: "x", children: ["explorer", "editor", "tools"].map(id => ({ id, type: "tabs" as const, panelIds: [id], activePanelId: id })), sizes: [{ mode: "fixed", value: 280, min: 200, max: 350 }, { mode: "fixed", value: 290, min: 200, max: 300 }, { mode: "flex", value: 1, min: 200 }] } }
+    const engine = createDockviewEngine({ layout, panels: ["explorer", "editor", "tools"].map(id => ({ id })) })
+    const candidate = engine.getResizeCandidate("root", 1, 500, { x: 0, y: 0, width: 1280, height: 800 }, 5, { mode: "cascade" })
+    expect(candidate.command.status).toBe("committed")
+    expect(candidate.resolved[0]?.children?.map(node => node.rect.width)).toEqual([350, 300, 620])
+  })
+
   it("preserves fixed and flexible preferences through responsive sizing and serialization", () => {
     const layout: DockLayout = { version: 1, root: { id: "root", type: "split", axis: "x", children: ["explorer", "workspace", "inspector"].map(id => ({ id, type: "tabs" as const, panelIds: [id], activePanelId: id })), sizes: [{ mode: "fixed", value: 280, min: 200 }, { mode: "flex", value: 1, min: 200 }, { mode: "fixed", value: 300, min: 200 }] } }
     const engine = createDockviewEngine({ layout, panels: ["explorer", "workspace", "inspector"].map(id => ({ id })) })
