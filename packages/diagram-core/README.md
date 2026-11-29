@@ -41,6 +41,48 @@ engine.dispatch({ type: "undo" })
 const boundedEngine = createDiagramEngine({}, { history: { maxEntries: 200 } })
 ```
 
+### Polygonal regions (orthogonal boolean phase)
+
+See [the region geometry contract and audit](./docs/region-geometry.md) for the existing geometry audit, topology rules, query modes, limitations, and numerical policy.
+
+`DiagramRegion` is a serializable value of polygon components. Each component owns one open outer ring and zero or more open hole rings. Constructors copy and freeze input; contours use finite document-space `DiagramPoint` coordinates, omit a repeated closing vertex, and are normalized to counter-clockwise outers and clockwise holes. Holes must be strictly inside one outer contour. Self-intersections and ambiguous topology throw; duplicate adjacent vertices are collapsed. The empty region is `{ components: [] }`.
+
+The default coordinate tolerance is `1e-9` document units and can be overridden with `DiagramRegionOptions.tolerance`. It is used for duplicate vertices, boundary classification, and near-coincident coordinate compression; it is a floating-point policy, not a guarantee of exact arithmetic. Boolean operations are native and deterministic for orthogonal polygon contours. They use a coordinate-compressed cell arrangement with O(X·Y·N + N²) worst-case time and O(X·Y + N) arrangement memory, where X and Y are unique contour-coordinate counts and N is total input edge count; the default safety limit is 250,000 cells. `maxBooleanCells` must be a positive safe integer. No bounding-box approximation is performed. Inputs with angled edges are rejected by `unionRegions`, `subtractRegions`, and `intersectRegions`; arbitrary simple polygon values can be constructed and queried, but general polygon clipping is deferred. Curve contours can be flattened explicitly with the existing path utilities before region construction; such results are approximations and are not accepted as exact curves by this API.
+
+Point and segment queries report inside/outside/boundary and crossing/touching distinctions. `relateRegions(a, b)` reports `contained` when A lies in B (including boundary contact), `contains` for the reverse, and exposes strict containment and boundary/interior intersection booleans. Equal empty regions are equal; an empty region is contained only in another empty region under the current non-vacuous empty semantics.
+
+```ts
+import { createRectangleRegion, subtractRegions, classifyRegionPoint } from "@affino/diagram-core"
+
+const sheet = createRectangleRegion({ x: 0, y: 0, width: 100, height: 70 })
+const available = subtractRegions(sheet, [createRectangleRegion({ x: 70, y: 50, width: 30, height: 20 })])
+const placement = classifyRegionPoint(available, { x: 20, y: 20 }) // "inside"
+```
+
+Resolved entity queries use cached world-space geometry snapshots and preserve stable entity IDs. `centerline` supports exposed line and connector paths and line-only contours; open paths remain open. `fill` supports unrounded rectangle shapes and closed line-only shape contours with declared fill geometry. Ellipses, rounded rectangles, text, tables, nodes, and curved shape fills return unsupported diagnostics where an exact footprint is not available. Group queries combine descendant results and do not fill gaps between children. `bounds` is conservative: disjoint AABBs prove disjointness, while overlapping AABBs return indeterminate. `stroke` and combined `visible` modes are explicitly unsupported; centerline answers are never described as stroke or visible-footprint results. Shape and group transforms are resolved into world coordinates without document mutation.
+
+Curves are unsupported by region queries and `createRegionFromContours` rejects arc/cubic segments. Existing `flattenPathContour` is an approximation path outside this API: arcs use `maxAngleStep` radians (default `Math.PI / 48`), cubics use a `0.01` document-unit flatness criterion with a depth cap of 20. These controls do not provide a strict global intersection error bound; near-boundary classification must therefore not be inferred from a flattened result as exact.
+
+DG1 phase 1 provides generic polygon region values, orthogonal booleans, centerline and supported fill queries, batch queries, and descendant-based group queries. Stroke footprints, arbitrary polygon booleans, exact curve evaluation, and a full rendering-engine stroke model are deferred. Unsupported geometry modes return explicit diagnostics. No runtime dependencies were added.
+
+Run `pnpm --filter @affino/diagram-core bench:regions` after building to measure construction, boolean, point/segment, and batch resolved-entity queries. A local Node 24.22.3 run (20 orthogonal exclusions for boolean fixtures; entity fixture uses filled rectangles) reported:
+
+| Operation | Warmup / samples | p50 | p95 | p99 |
+| --- | ---: | ---: | ---: | ---: |
+| Rectangle construction | 20 / 100 | 0.003 ms | 0.005 ms | 0.007 ms |
+| Concave polygon construction | 20 / 100 | 0.003 ms | 0.003 ms | 0.040 ms |
+| Polygon construction with a hole | 20 / 100 | 0.002 ms | 0.005 ms | 0.099 ms |
+| Union of 20 regions | 5 / 40 | 0.653 ms | 1.821 ms | 1.848 ms |
+| Difference by 20 exclusions | 5 / 40 | 1.605 ms | 2.842 ms | 2.859 ms |
+| Concave/holed intersection | 10 / 60 | 0.016 ms | 0.027 ms | 0.033 ms |
+| Point classification (4 points) | 20 / 100 | 0.003 ms | 0.007 ms | 0.010 ms |
+| Segment classification | 20 / 100 | 0.008 ms | 0.015 ms | 0.018 ms |
+| Entity queries, 100 entities | 2 / 10 | 1.101 ms | 1.449 ms | 1.449 ms |
+| Entity queries, 1,000 entities | 2 / 10 | 8.900 ms | 9.594 ms | 9.594 ms |
+| Entity queries, 10,000 entities | 1 / 3 | 85.316 ms | 85.316 ms | 85.316 ms |
+
+Benchmark timings are local observations, not performance guarantees. The reported heap use was approximately 16.2 MB after the fixture run; it is not a per-operation allocation measurement. The 10,000-entity query is an on-demand batch cost, not a frame-budgeted interaction path, and should not be placed in pointer/scroll hot paths without an application-level measurement.
+
 `history.maxEntries` evicts the oldest undo entries first. It accepts a non-negative integer; `0` disables undo retention, while the default `Infinity` preserves the legacy unbounded behavior. An accepted edit clears redo, and `transact()` replaces the scene and resets history.
 
 `updateEntities` applies metadata updates to existing entities in one undoable command. Metadata is merged by key, so omitted keys remain unchanged. The command does not remove metadata keys; assigning `undefined` stores an `undefined` value. Unknown IDs are ignored, and updates with no effective changes create no history entry. Use `setEntityMetadata` to replace the complete metadata object.

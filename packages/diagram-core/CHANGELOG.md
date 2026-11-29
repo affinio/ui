@@ -1,5 +1,13 @@
 # @affino/diagram-core
 
+## 0.41.0
+
+### Minor Changes
+
+- Added serializable polygonal `DiagramRegion` values, validation, area/bounds, point/segment classification, relationship queries, and native orthogonal union/difference/intersection.
+- Added non-mutating resolved diagram entity and batch region queries for supported fill and centerline geometry; unsupported stroke, visible, curve, and other fill modes report diagnostics.
+- General angled polygon boolean operations remain deferred; orthogonal operations reject angled contours.
+
 ## 0.40.0
 
 ### Minor Changes

@@ -1,6 +1,6 @@
 {
   "name": "@affino/diagram-core",
-  "version": "0.40.0",
+  "version": "0.41.0",
   "author": "Anton Pavlov <a.pavlov@affino.dev>",
   "type": "module",
   "description": "Headless diagram core for Affino UI primitives",
@@ -19,6 +19,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "bench": "node --expose-gc --experimental-specifier-resolution=node ../../scripts/bench-diagram-core.mjs",
+    "bench:regions": "node --expose-gc ../../scripts/bench-diagram-regions.mjs",
     "test": "vitest run"
   },
   "license": "MIT",
