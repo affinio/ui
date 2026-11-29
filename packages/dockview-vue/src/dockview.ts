@@ -167,7 +167,7 @@ export const AffinoDockview = defineComponent({
       const current = resizeDrag.value
       if (!current || current.pointerId !== event.pointerId) return
       const coordinate = current.split.axis === "x" ? event.clientX : event.clientY
-      const candidate = props.engine.getResizeCandidate(current.split.id, current.childIndex, current.startSize + coordinate - current.startCoordinate, { x: 0, y: 0, ...measured.value }, props.splitterSize)
+      const candidate = props.engine.getResizeCandidate(current.split.id, current.childIndex, current.startSize + coordinate - current.startCoordinate, { x: 0, y: 0, ...measured.value }, props.splitterSize, { mode: "cascade" })
       if (candidate.command.status !== "rejected") { current.candidate = candidate; resizeCandidate.value = candidate }
       event.preventDefault()
     }
@@ -181,7 +181,7 @@ export const AffinoDockview = defineComponent({
       if (!child) return
       const currentSize = split.axis === "x" ? child.rect.width : child.rect.height
       const size = currentSize + (event.shiftKey ? 50 : 10) * (positive ? 1 : -1)
-      const candidate = props.engine.getResizeCandidate(split.id, childIndex, size, { x: 0, y: 0, ...measured.value }, props.splitterSize)
+      const candidate = props.engine.getResizeCandidate(split.id, childIndex, size, { x: 0, y: 0, ...measured.value }, props.splitterSize, { mode: "cascade" })
       if (candidate.command.status === "committed") props.engine.commitResizeCandidate(candidate)
     }
     const updateCandidate = (event: PointerEvent) => {

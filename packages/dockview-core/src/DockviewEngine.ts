@@ -4,11 +4,11 @@ export interface DockviewEngine {
   getState(): DockSnapshot
   getSnapshot(): DockSnapshot
   getResolvedLayout(size: DockRect, splitterSize?: number): readonly DockResolvedNode[]
-  getResizeCandidate(splitId: string, childIndex: number, size: number, container: DockRect, splitterSize?: number): DockResizeCandidate
+  getResizeCandidate(splitId: string, childIndex: number, size: number, container: DockRect, splitterSize?: number, options?: { mode?: "adjacent" | "cascade" }): DockResizeCandidate
   commitResizeCandidate(candidate: DockResizeCandidate): DockCommandResult
   getDockCandidate(command: Extract<DockCommand, { type: "dockPanel" }>, container: DockRect, splitterSize?: number): DockCandidate
   commitDockCandidate(candidate: DockCandidate): DockCommandResult
-  resizeAdjacent(splitId: string, childIndex: number, size: number, container: DockRect, splitterSize?: number): DockCommandResult
+  resizeAdjacent(splitId: string, childIndex: number, size: number, container: DockRect, splitterSize?: number, options?: { mode?: "adjacent" | "cascade" }): DockCommandResult
   dispatch(command: DockCommand): DockCommandResult
   dispatchBatch(commands: readonly DockCommand[]): DockCommandResult
   getPanelLocation(panelId: string): string | null
@@ -118,7 +118,7 @@ export function createDockviewEngine(options: { layout?: DockLayout; panels?: re
     getState: () => snapshot,
     getSnapshot: () => snapshot,
     getResolvedLayout: (size, splitterSize = 4) => resolvePresentation(size, splitterSize),
-    getResizeCandidate(splitId, childIndex, size, container, splitterSize = 4) {
+    getResizeCandidate(splitId, childIndex, size, container, splitterSize = 4, options) {
       const currentResolved = layout.root ? resolvePresentation(container, splitterSize) : []
       const target = findResolved(currentResolved, splitId)
       if (maximizedGroupId) return Object.freeze({ revision, layout, resolved: freezeResolved(currentResolved), command: { status: "rejected", reason: "presentation-restricted" } satisfies DockCommandResult })
@@ -134,6 +134,38 @@ export function createDockviewEngine(options: { layout?: DockLayout; panels?: re
       const currentFirst = current.axis === "x" ? resolvedChildren[childIndex]?.rect.width : resolvedChildren[childIndex]?.rect.height
       const currentSecond = current.axis === "x" ? resolvedChildren[childIndex + 1]?.rect.width : resolvedChildren[childIndex + 1]?.rect.height
       if (currentFirst === undefined || currentSecond === undefined) return Object.freeze({ revision, layout, resolved: freezeResolved(currentResolved), command: { status: "rejected", reason: "invalid-resize-target" } satisfies DockCommandResult })
+      if (options?.mode === "cascade") {
+        const axisSize = (index: number) => current.axis === "x" ? resolvedChildren[index]!.rect.width : resolvedChildren[index]!.rect.height
+        const childSizes = current.children.map((_, index) => axisSize(index))
+        const bounds = current.children.map((_, index) => childBounds(current, index, definitions, safeSplitter(splitterSize)))
+        const targetSize = Math.max(bounds[childIndex]!.min, Math.min(bounds[childIndex]!.max, size))
+        const delta = targetSize - currentFirst
+        let remaining = Math.abs(delta)
+        const direction = delta > 0 ? -1 : 1
+        const nextSizes = [...childSizes]
+        for (let index = childIndex + 1; index < nextSizes.length && remaining > 1e-7; index++) {
+          const min = current.sizes[index]!.resizable === false ? nextSizes[index]! : bounds[index]!.min
+          const max = current.sizes[index]!.resizable === false ? nextSizes[index]! : bounds[index]!.max
+          const capacity = direction < 0 ? nextSizes[index]! - min : max - nextSizes[index]!
+          const applied = Math.min(remaining, Math.max(0, capacity))
+          nextSizes[index] = nextSizes[index]! + direction * applied
+          remaining -= applied
+        }
+        const appliedDelta = Math.abs(delta) - remaining
+        nextSizes[childIndex] = currentFirst + Math.sign(delta) * appliedDelta
+        if (Math.abs(appliedDelta) < 1e-7) return Object.freeze({ revision, layout, resolved: freezeResolved(currentResolved), command: { status: "unchanged" } satisfies DockCommandResult })
+        const flexTotal = current.sizes.reduce((total, spec, index) => total + (spec.mode === "flex" ? nextSizes[index]! : 0), 0)
+        const sizes = current.sizes.map((spec, index) => spec.mode === "fixed"
+          ? { ...spec, ...(Math.abs(nextSizes[index]! - childSizes[index]!) > 1e-7 ? { value: nextSizes[index]! } : {}) }
+          : { ...spec, value: flexTotal > 1e-9 ? nextSizes[index]! / flexTotal : spec.value })
+        const next = mapNode(layout.root, splitId, node => node.type === "split" ? ({ ...node, sizes }) : node)
+        const candidate = freezeLayout(normalize({ version: 1, root: next }).layout)
+        const resolved = candidate.root ? resolvePresentationFor(candidate, safeRect(container), splitterSize) : Object.freeze([])
+        const candidateSplit = findResolved(resolved, splitId)
+        const actualSizes = candidateSplit?.children?.map(child => current.axis === "x" ? child.rect.width : child.rect.height)
+        const matches = actualSizes?.length === nextSizes.length && actualSizes.every((actual, index) => Math.abs(actual - nextSizes[index]!) < 1e-6)
+        return Object.freeze({ revision, layout: matches ? candidate : layout, resolved: matches ? resolved : freezeResolved(currentResolved), command: matches ? { status: "committed" } satisfies DockCommandResult : { status: "rejected", reason: "invalid-resize-result" } satisfies DockCommandResult })
+      }
       const pairTotal = currentFirst + currentSecond
       const firstBounds = childBounds(current, childIndex, definitions, safeSplitter(splitterSize))
       const secondBounds = childBounds(current, childIndex + 1, definitions, safeSplitter(splitterSize))
@@ -200,8 +232,8 @@ export function createDockviewEngine(options: { layout?: DockLayout; panels?: re
       publish(result.layout)
       return { status: "committed" }
     },
-    resizeAdjacent(splitId, childIndex, size, container, splitterSize) {
-      const candidate = api.getResizeCandidate(splitId, childIndex, size, container, splitterSize)
+    resizeAdjacent(splitId, childIndex, size, container, splitterSize, options) {
+      const candidate = api.getResizeCandidate(splitId, childIndex, size, container, splitterSize, options)
       return api.commitResizeCandidate(candidate)
     },
     dispatch,

@@ -1,5 +1,5 @@
 {
-  "name": "@affino/dockview-vue", "version": "0.1.0", "author": "Anton Pavlov <a.pavlov@affino.dev>", "type": "module",
+  "name": "@affino/dockview-vue", "version": "0.2.0", "author": "Anton Pavlov <a.pavlov@affino.dev>", "type": "module",
   "description": "Vue 3 workspace layout and docking components for Affino",
   "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" }, "./style.css": "./src/style.css" }, "main": "dist/index.js", "types": "dist/index.d.ts", "module": "dist/index.js", "files": ["dist", "src/style.css"], "sideEffects": ["**/*.css"],
   "scripts": { "build": "tsc --build tsconfig.json", "test": "pnpm run build && vitest run" }, "license": "MIT", "peerDependencies": { "vue": "^3.3.0" }, "dependencies": { "@affino/dockview-core": "workspace:^" }, "devDependencies": { "vue": "^3.4.0", "vitest": "^4.0.18", "@vue/test-utils": "^2.4.6", "jsdom": "^28.1.0" },

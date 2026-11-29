@@ -235,6 +235,114 @@ describe("Dockview Core", () => {
     expect(root?.type === "split" && root.sizes[1]?.mode).toBe("flex")
   })
 
+  it("cascades resize through later siblings while respecting every bound", () => {
+    const layout: DockLayout = { version: 1, root: { id: "root", type: "split", axis: "x", children: ["explorer", "editor", "tools"].map(id => ({ id, type: "tabs" as const, panelIds: [id], activePanelId: id })), sizes: [{ mode: "fixed", value: 280, min: 200 }, { mode: "flex", value: 1, min: 200 }, { mode: "fixed", value: 300, min: 200 }] } }
+    const engine = createDockviewEngine({ layout, panels: ["explorer", "editor", "tools"].map(id => ({ id })) })
+    const container = { x: 0, y: 0, width: 1280, height: 800 }
+    const candidate = engine.getResizeCandidate("root", 0, 900, container, 5, { mode: "cascade" })
+    expect(candidate.command.status).toBe("committed")
+    expect(candidate.resolved[0]?.children?.map(node => node.rect.width)).toEqual([870, 200, 200])
+    expect(engine.getSnapshot().layout.root?.type === "split" && engine.getSnapshot().layout.root.sizes.map(size => size.value)).toEqual([280, 1, 300])
+    expect(engine.commitResizeCandidate(candidate).status).toBe("committed")
+    expect(engine.getResolvedLayout(container, 5)[0]?.children?.map(node => node.rect.width)).toEqual([870, 200, 200])
+  })
+
+  it("preserves fixed and flexible preferences through responsive sizing and serialization", () => {
+    const layout: DockLayout = { version: 1, root: { id: "root", type: "split", axis: "x", children: ["explorer", "workspace", "inspector"].map(id => ({ id, type: "tabs" as const, panelIds: [id], activePanelId: id })), sizes: [{ mode: "fixed", value: 280, min: 200 }, { mode: "flex", value: 1, min: 200 }, { mode: "fixed", value: 300, min: 200 }] } }
+    const engine = createDockviewEngine({ layout, panels: ["explorer", "workspace", "inspector"].map(id => ({ id })) })
+    const container = { x: 0, y: 0, width: 1280, height: 800 }
+    const candidate = engine.getResizeCandidate("root", 0, 900, container, 5, { mode: "cascade" })
+    expect(candidate.command.status).toBe("committed")
+    expect(candidate.layout.root?.type === "split" && candidate.layout.root.sizes.map(size => size.mode)).toEqual(["fixed", "flex", "fixed"])
+    expect(candidate.resolved[0]?.children?.map(node => node.rect.width)).toEqual([870, 200, 200])
+    engine.commitResizeCandidate(candidate)
+    const serialized = engine.serialize()
+    const expected = (width: number) => engine.getResolvedLayout({ ...container, width }, 5)[0]?.children?.map(node => node.rect.width)
+    expect(expected(1500)).toEqual([870, 420, 200])
+    expect(expected(610)).toEqual([200, 200, 200])
+    const compressed = expected(500)!
+    expect(compressed.every(Number.isFinite)).toBe(true)
+    expect(compressed.reduce((sum, value) => sum + value, 0) + 10).toBeCloseTo(500, 7)
+    expect(expected(1500)).toEqual([870, 420, 200])
+    const restored = createDockviewEngine({ layout, panels: ["explorer", "workspace", "inspector"].map(id => ({ id })) })
+    expect(restored.restore(serialized).status).toBe("committed")
+    expect(restored.getSnapshot().layout.root?.type === "split" && restored.getSnapshot().layout.root.sizes.map(size => size.mode)).toEqual(["fixed", "flex", "fixed"])
+    expect(restored.getResolvedLayout(container, 5)[0]?.children?.map(node => node.rect.width)).toEqual([870, 200, 200])
+  })
+
+  it.each([3, 4, 5])("cascades both resize directions across %i horizontal and vertical siblings", count => {
+    for (const axis of ["x", "y"] as const) {
+      const children = Array.from({ length: count }, (_, index) => ({ id: `pane-${index}`, type: "tabs" as const, panelIds: [`pane-${index}`], activePanelId: `pane-${index}` }))
+      const layout: DockLayout = { version: 1, root: { id: "root", type: "split", axis, children, sizes: children.map(() => ({ mode: "flex", value: 1, min: 80, max: 500 })) } }
+      const panels = children.map(child => ({ id: child.id }))
+      const engine = createDockviewEngine({ layout, panels })
+      const container = axis === "x" ? { x: 0, y: 0, width: 1000, height: 800 } : { x: 0, y: 0, width: 800, height: 1000 }
+      for (const requested of [500, 100]) {
+        const candidate = engine.getResizeCandidate("root", 0, requested, container, 5, { mode: "cascade" })
+        expect(candidate.command.status).toBe("committed")
+        const sizes = candidate.resolved[0]?.children?.map(node => axis === "x" ? node.rect.width : node.rect.height) ?? []
+        expect(sizes[0]).toBeGreaterThanOrEqual(80)
+        expect(sizes[0]).toBeLessThanOrEqual(500)
+        expect(sizes.every(size => size >= 80 && size <= 500)).toBe(true)
+        expect(sizes.reduce((sum, size) => sum + size, 0) + 5 * (count - 1)).toBeCloseTo(axis === "x" ? container.width : container.height, 7)
+        expect(engine.commitResizeCandidate(candidate).status).toBe("committed")
+        expect(engine.getResolvedLayout(container, 5)[0]?.children?.map(node => axis === "x" ? node.rect.width : node.rect.height)).toEqual(sizes)
+      }
+    }
+  })
+
+  it("continues past non-resizable intermediate siblings, honors maxima, and stops at exhausted capacity", () => {
+    const layout: DockLayout = { version: 1, root: { id: "root", type: "split", axis: "x", children: [0, 1, 2, 3].map(index => ({ id: `p${index}`, type: "tabs" as const, panelIds: [`p${index}`], activePanelId: `p${index}` })), sizes: [{ mode: "fixed", value: 200, min: 100, max: 400 }, { mode: "fixed", value: 100, min: 100, max: 400 }, { mode: "fixed", value: 300, min: 100, max: 400, resizable: false }, { mode: "fixed", value: 380, min: 100, max: 400 }] } }
+    const engine = createDockviewEngine({ layout, panels: [0, 1, 2, 3].map(index => ({ id: `p${index}` })) })
+    const rect = { x: 0, y: 0, width: 995, height: 500 }
+    const candidate = engine.getResizeCandidate("root", 0, 600, rect, 5, { mode: "cascade" })
+    expect(candidate.resolved[0]?.children?.map(node => node.rect.width)).toEqual([400, 100, 300, 180])
+    expect(candidate.layout.root?.type === "split" && candidate.layout.root.sizes[2]?.resizable).toBe(false)
+    expect(engine.commitResizeCandidate(candidate).status).toBe("committed")
+    const exhausted = engine.getResizeCandidate("root", 0, 900, rect, 5, { mode: "cascade" })
+    expect(exhausted.resolved[0]?.children?.map(node => node.rect.width)).toEqual([400, 100, 300, 180])
+    expect(exhausted.command.status).toBe("unchanged")
+  })
+
+  it("keeps fractional cascade candidates stable and rejects collapsed split resizing", () => {
+    const layout: DockLayout = { version: 1, root: { id: "root", type: "split", axis: "x", children: ["a", "b", "c"].map(id => ({ id, type: "tabs" as const, panelIds: [id], activePanelId: id })), sizes: [{ mode: "fixed", value: 230.25, min: 100 }, { mode: "flex", value: 2, min: 100 }, { mode: "fixed", value: 210.5, min: 100 }] } }
+    const engine = createDockviewEngine({ layout, panels: ["a", "b", "c"].map(id => ({ id })) })
+    const rect = { x: 0, y: 0, width: 900.5, height: 300 }
+    const candidate = engine.getResizeCandidate("root", 0, 500.75, rect, 5, { mode: "cascade" })
+    expect(candidate.command.status).toBe("committed")
+    expect(engine.commitResizeCandidate(candidate).status).toBe("committed")
+    const widths = engine.getResolvedLayout(rect, 5)[0]?.children?.map(node => node.rect.width)
+    expect(widths).toEqual(candidate.resolved[0]?.children?.map(node => node.rect.width))
+    const second = engine.getResizeCandidate("root", 0, 400.125, rect, 5, { mode: "cascade" })
+    expect(second.command.status).toBe("committed")
+    expect(engine.commitResizeCandidate(second).status).toBe("committed")
+    for (let index = 0; index < 20; index++) {
+      const requested = index % 2 ? 400.125 : 500.75
+      const repeated = engine.getResizeCandidate("root", 0, requested, rect, 5, { mode: "cascade" })
+      expect(repeated.command.status).toBe("committed")
+      expect(engine.commitResizeCandidate(repeated).status).toBe("committed")
+      const current = engine.getResolvedLayout(rect, 5)[0]?.children?.map(node => node.rect.width) ?? []
+      expect(current.reduce((sum, width) => sum + width, 0) + 10).toBeCloseTo(rect.width, 7)
+    }
+    engine.dispatch({ type: "collapseRegion", nodeId: "c", size: 20 })
+    expect(engine.getResizeCandidate("root", 0, 450, rect, 5, { mode: "cascade" }).command).toMatchObject({ status: "rejected", reason: "presentation-restricted" })
+  })
+
+  it("keeps nested cascade ownership local and preserves adjacent non-resizable rejection", () => {
+    const child = (id: string) => ({ id, type: "tabs" as const, panelIds: [id], activePanelId: id })
+    const layout: DockLayout = { version: 1, root: { id: "outer", type: "split", axis: "x", children: [{ id: "inner", type: "split", axis: "y", children: [child("a"), child("b"), child("c")], sizes: [{ mode: "fixed", value: 300, min: 100 }, { mode: "flex", value: 1, min: 100 }, { mode: "fixed", value: 200, min: 100 }] }, child("d")], sizes: [{ mode: "flex", value: 1 }, { mode: "fixed", value: 200 }] } }
+    const engine = createDockviewEngine({ layout, panels: ["a", "b", "c", "d"].map(id => ({ id })) })
+    const candidate = engine.getResizeCandidate("inner", 0, 900, { x: 0, y: 0, width: 800, height: 1000 }, 5, { mode: "cascade" })
+    expect(candidate.command.status).toBe("committed")
+    const inner = candidate.resolved[0]?.children?.[0]?.children
+    expect(inner?.map(node => node.rect.height)).toEqual([790, 100, 100])
+    expect(candidate.resolved[0]?.children?.[1]?.rect.height).toBe(1000)
+
+    const lockedLayout: DockLayout = { version: 1, root: { id: "locked", type: "split", axis: "x", children: [child("left"), child("right")], sizes: [{ mode: "fixed", value: 200 }, { mode: "flex", value: 1, resizable: false }] } }
+    const locked = createDockviewEngine({ layout: lockedLayout, panels: [{ id: "left" }, { id: "right" }] })
+    expect(locked.getResizeCandidate("locked", 0, 300, { x: 0, y: 0, width: 800, height: 400 }, 5, { mode: "cascade" }).command).toMatchObject({ status: "rejected", reason: "resize-disabled" })
+  })
+
   it("rejects invalid resize targets and non-finite values, and recognizes valid no-ops", () => {
     const engine = createDockviewEngine({ layout: initial, panels })
     expect(engine.dispatch({ type: "resizeChild", splitId: "missing", childIndex: 0, size: 10 }).status).toBe("rejected")

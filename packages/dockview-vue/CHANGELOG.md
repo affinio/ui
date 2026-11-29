@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0
+
+- Use cascade resize candidates for pointer and keyboard resizing in Dockview and AffinoSplitView.
+- Keep resize preview and commit allocations consistent across all sibling regions.
+
 ## 0.1.0
 
 - Initial release of Vue split and dock workspace components with Core-backed constraint resolution and interactive pointer/keyboard resizing.

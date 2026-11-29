@@ -90,7 +90,7 @@ export const AffinoSplitView = defineComponent({
     const moveResize = (event: PointerEvent) => {
       if (!gesture || event.pointerId !== gesture.pointerId) return
       const coordinate = props.axis === "x" ? event.clientX : event.clientY
-      const candidate = engine.getResizeCandidate(props.splitId, gesture.index, gesture.startSize + coordinate - gesture.startCoordinate, { x: 0, y: 0, ...measured.value }, props.splitterSize)
+      const candidate = engine.getResizeCandidate(props.splitId, gesture.index, gesture.startSize + coordinate - gesture.startCoordinate, { x: 0, y: 0, ...measured.value }, props.splitterSize, { mode: "cascade" })
       if (candidate.command.status !== "rejected") { gesture.candidate = candidate; preview.value = candidate }
     }
     const endResize = (event: PointerEvent) => { if (gesture?.pointerId === event.pointerId) commit(gesture.candidate) }
@@ -105,7 +105,7 @@ export const AffinoSplitView = defineComponent({
       event.preventDefault()
       const delta = (event.shiftKey ? 50 : 10) * (positive ? 1 : -1)
       const current = props.axis === "x" ? child.rect.width : child.rect.height
-      const candidate = engine.getResizeCandidate(props.splitId, index, current + delta, { x: 0, y: 0, ...measured.value }, props.splitterSize)
+      const candidate = engine.getResizeCandidate(props.splitId, index, current + delta, { x: 0, y: 0, ...measured.value }, props.splitterSize, { mode: "cascade" })
       const result = engine.commitResizeCandidate(candidate)
       if (result.status === "committed") emit("layout-change", engine.getSnapshot().layout)
     }
@@ -120,7 +120,7 @@ export const AffinoSplitView = defineComponent({
     })
     const setPreferredSize = (childIndex: number, size: DockSizeSpec) => { const result = engine.dispatch({ type: "setPreferredSize", splitId: props.splitId, childIndex, size }); if (result.status === "committed") emit("layout-change", engine.getSnapshot().layout); return result }
     const resizeChild = (childIndex: number, size: number) => {
-      const candidate = engine.getResizeCandidate(props.splitId, childIndex, size, { x: 0, y: 0, ...measured.value }, props.splitterSize)
+      const candidate = engine.getResizeCandidate(props.splitId, childIndex, size, { x: 0, y: 0, ...measured.value }, props.splitterSize, { mode: "cascade" })
       const result = engine.commitResizeCandidate(candidate)
       if (result.status === "committed") emit("layout-change", engine.getSnapshot().layout)
       return result

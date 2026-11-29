@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0
+
+- Add opt-in cascade resizing through sibling regions while respecting min/max bounds and preserving fixed/flex sizing modes.
+- Expose cascade mode through resize candidate preview and resize commit APIs.
+
 ## 0.1.0
 
 - Initial release of the headless versioned workspace tree, panel registry, command engine, normalization, split constraints/resolution, and JSON serialization API.
