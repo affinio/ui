@@ -109,6 +109,12 @@ const router = createRouter({
       meta: { layoutWidth: "full", fitViewport: true, lockMainScroll: true },
     },
     {
+      path: "/diagram/regions",
+      name: "diagram-region-geometry",
+      component: () => import("@/pages/DiagramRegionGeometryPage.vue"),
+      meta: { layoutWidth: "full", fitViewport: true, lockMainScroll: true },
+    },
+    {
       path: "/diagram",
       name: "diagram-demo",
       component: () => import("@/pages/DiagramPage.vue"),

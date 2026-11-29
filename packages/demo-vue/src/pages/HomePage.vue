@@ -71,6 +71,12 @@ const advancedFlows = [
     label: "Diagram · free canvas",
   },
   {
+    title: "Diagram regions",
+    description: "Explore polygonal union, difference, intersection, holes, disconnected results, and resolved geometry queries.",
+    to: "/diagram/regions",
+    label: "Diagram · region geometry",
+  },
+  {
     title: "Menus",
     description: "Context actions, nested flows, and lighter interaction patterns.",
     to: "/menu/simple",
