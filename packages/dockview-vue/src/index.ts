@@ -1,0 +1,5 @@
+export * from "@affino/dockview-core"
+export { AffinoSplitView, AffinoSplitPane } from "./split.js"
+export type { SplitPaneDescriptor } from "./split.js"
+export { AffinoDockview } from "./dockview.js"
+export type { DockviewBeforeClose, DockviewHeaderActions, DockviewPanelComponents, DockviewRenderPolicy } from "./dockview.js"
