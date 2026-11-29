@@ -300,6 +300,9 @@ importers:
       '@affino/diagram-vue':
         specifier: workspace:*
         version: link:../diagram-vue
+      '@affino/dockview-vue':
+        specifier: workspace:*
+        version: link:../dockview-vue
       '@affino/dialog-vue':
         specifier: workspace:*
         version: link:../dialog-vue
@@ -532,6 +535,31 @@ importers:
       vitest:
         specifier: ^4.0.15
         version: 4.0.15(@types/node@25.3.1)(jiti@2.6.1)(jsdom@28.1.0)(lightningcss@1.32.0)
+      vue:
+        specifier: 3.4.38
+        version: 3.4.38(typescript@5.9.3)
+
+  packages/dockview-core:
+    devDependencies:
+      vitest:
+        specifier: ^4.0.18
+        version: 4.0.18(@types/node@25.3.1)(jiti@2.6.1)(jsdom@28.1.0)(lightningcss@1.32.0)
+
+  packages/dockview-vue:
+    dependencies:
+      '@affino/dockview-core':
+        specifier: workspace:^
+        version: link:../dockview-core
+    devDependencies:
+      '@vue/test-utils':
+        specifier: ^2.4.6
+        version: 2.4.6
+      jsdom:
+        specifier: ^28.1.0
+        version: 28.1.0
+      vitest:
+        specifier: ^4.0.18
+        version: 4.0.18(@types/node@25.3.1)(jiti@2.6.1)(jsdom@28.1.0)(lightningcss@1.32.0)
       vue:
         specifier: 3.4.38
         version: 3.4.38(typescript@5.9.3)

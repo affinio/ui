@@ -10,6 +10,7 @@ const route = useRoute()
 const fullWidthContent = computed(() => route.meta.layoutWidth === "full")
 const lockMainScroll = computed(() => route.meta.lockMainScroll === true)
 const fitViewport = computed(() => route.meta.fitViewport === true)
+const hideOverlayStack = computed(() => route.meta.hideOverlayStack === true)
 </script>
 
 <template>
@@ -27,7 +28,7 @@ const fitViewport = computed(() => route.meta.fitViewport === true)
       </div>
     </main>
     <AppFooter class="app-shell__footer" />
-    <OverlayStackPanel />
+    <OverlayStackPanel v-if="!hideOverlayStack" />
   </div>
 </template>
 

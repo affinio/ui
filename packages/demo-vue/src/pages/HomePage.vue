@@ -17,6 +17,12 @@ const advancedFlows = [
     label: "Tabs workspace",
   },
   {
+    title: "Dockview Split View",
+    description: "Core-constrained resizing, nested split layouts, and state-preserving workspace panels.",
+    to: "/dockview/split",
+    label: "Dockview · Split View",
+  },
+  {
     title: "Treeview",
     description: "Hierarchical navigation with keyboard-first focus paths.",
     to: "/treeview",

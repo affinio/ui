@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@affino/dialog-vue": "workspace:*",
+    "@affino/dockview-vue": "workspace:*",
     "@affino/diagram-core": "workspace:*",
     "@affino/diagram-vue": "workspace:*",
     "@affino/disclosure-vue": "workspace:*",

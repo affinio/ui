@@ -45,6 +45,12 @@ const router = createRouter({
       component: () => import("@/pages/TabsPage.vue"),
     },
     {
+      path: "/dockview/split",
+      name: "dockview-split-playground",
+      component: () => import("@/pages/DockviewSplitPage.vue"),
+      meta: { layoutWidth: "full", hideOverlayStack: true },
+    },
+    {
       path: "/workspace",
       component: () => import("@/pages/workspace/WorkspaceTabsPage.vue"),
       children: [
