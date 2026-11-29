@@ -81,6 +81,18 @@ describe("Dockview Core", () => {
   it("validates identity and active tab invariants", () => {
     expect(validateLayout(initial)).toBeNull()
     expect(validateLayout({ version: 1, root: { ...initial.root!, children: [{ id: "x", type: "tabs", panelIds: ["a"], activePanelId: "bad" }, initial.root!.children[1]] } })).toBe("invalid-active-panel")
+    expect(validateLayout({ version: 1, root: { id: "group", type: "tabs", panelIds: ["a"], activePanelId: "a", showHeader: "hidden" as never } })).toBe("invalid-group-header")
+  })
+
+  it("preserves per-group header presentation through serialization and layout edits", () => {
+    const layout: DockLayout = { version: 1, root: { id: "group", type: "tabs", panelIds: ["a", "b"], activePanelId: "a", showHeader: false } }
+    const engine = createDockviewEngine({ layout, panels: [{ id: "a" }, { id: "b" }] })
+    const serialized = engine.serialize()
+    expect(serialized).toContain('"showHeader":false')
+    expect(engine.restore(serialized).status).toBe("unchanged")
+    expect(engine.dispatch({ type: "activatePanel", panelId: "b" }).status).toBe("committed")
+    expect(engine.getSnapshot().layout.root).toMatchObject({ id: "group", showHeader: false, activePanelId: "b" })
+    engine.dispose()
   })
 
   it("resolves vertical and three-child flexible splits", () => {

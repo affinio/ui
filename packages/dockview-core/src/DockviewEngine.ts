@@ -286,6 +286,7 @@ export function validateLayout(layout: DockLayout): string | null {
       if (!Array.isArray(node.panelIds) || node.panelIds.length === 0) return "empty-tab-group"
       if (node.acceptsPanels !== undefined && typeof node.acceptsPanels !== "boolean") return "invalid-group-policy"
       if (node.allowedDockPositions !== undefined && (!Array.isArray(node.allowedDockPositions) || node.allowedDockPositions.some(position => !validDockPosition(position)))) return "invalid-group-policy"
+      if (node.showHeader !== undefined && typeof node.showHeader !== "boolean") return "invalid-group-header"
       for (const id of node.panelIds) { if (typeof id !== "string" || !id || panels.has(id)) return "duplicate-or-invalid-panel-id"; panels.add(id) }
       if (node.activePanelId !== null && typeof node.activePanelId !== "string") return "invalid-active-panel"
       if (node.activePanelId !== null && !node.panelIds.includes(node.activePanelId)) return "invalid-active-panel"

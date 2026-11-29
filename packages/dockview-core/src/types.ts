@@ -23,7 +23,16 @@ export type DockPanelDefinition = Readonly<{
   /** Optional stable IDs of eligible destination groups. Defaults to all groups. */
   allowedTargetGroupIds?: readonly string[]
 }>
-export type DockTabGroupNode = Readonly<{ id: string; type: "tabs"; panelIds: readonly string[]; activePanelId: string | null; acceptsPanels?: boolean; allowedDockPositions?: readonly DockPosition[] }>
+export type DockTabGroupNode = Readonly<{
+  id: string
+  type: "tabs"
+  panelIds: readonly string[]
+  activePanelId: string | null
+  acceptsPanels?: boolean
+  allowedDockPositions?: readonly DockPosition[]
+  /** Overrides the Dockview component's showGroupHeaders default for this group. */
+  showHeader?: boolean
+}>
 export type DockSplitNode = Readonly<{ id: string; type: "split"; axis: DockAxis; children: readonly DockLayoutNode[]; sizes: readonly DockSizeSpec[] }>
 export type DockLayoutNode = DockTabGroupNode | DockSplitNode
 export type DockLayout = Readonly<{ version: 1; root: DockLayoutNode | null }>
