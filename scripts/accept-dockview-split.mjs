@@ -114,9 +114,16 @@ try {
     await page.mouse.move(x, y, { steps: 8 })
     const preview = await dock.locator(".affino-dock-preview").first().boundingBox({ timeout: 500 }).catch(() => null)
     if (preview) dockPreviewTimings.push(performance.now() - previewStarted)
-    const rejection = !preview ? await dock.locator(".affino-dock-invalid-feedback").textContent().catch(() => null) : null
+    const indicator = target.locator(`.affino-dock-drop-indicator[data-dock-position="${position}"].is-active`)
+    await indicator.waitFor({ state: "visible" })
+    const available = await indicator.getAttribute("data-dock-available") === "true"
+    const rejection = !available ? await dock.locator(".affino-dock-invalid-feedback").textContent().catch(() => null) : null
+    if (available && position !== "center" && !preview) throw new Error(`Core accepted ${position} dock without a directional preview`)
+    if (available && position === "center" && preview) throw new Error("center docking showed a directional group preview")
+    if (!available && preview) throw new Error(`Core rejected ${position} dock but rendered a valid preview`)
     await page.mouse.up(); await page.waitForTimeout(80)
-    if (rejection && !allowRejected) throw new Error(`Core rejected ${position} dock: ${rejection}`)
+    if (!available && (!rejection || !allowRejected)) throw new Error(`Core rejected ${position} dock: ${rejection ?? "no rejection feedback"}`)
+    if (available && rejection) throw new Error(`Core accepted ${position} dock but showed rejection feedback: ${rejection}`)
     return preview
   }
   const groupOrder = groupId => dockGroup(groupId).locator('[role="tab"]').evaluateAll(elements => elements.map(element => element.getAttribute("data-panel-id")))
@@ -186,7 +193,7 @@ try {
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.mouse.move(box.x + box.width / 2 + 10, box.y + box.height / 2, { steps: 2 })
     const target = await zone.boundingBox(); if (!target) throw new Error("center zone unavailable")
     await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2)
-    await dock.locator(".affino-dock-preview").waitFor(); await page.keyboard.press("Escape"); await page.mouse.up(); await page.waitForTimeout(30)
+    await dock.locator('.affino-dock-drop-indicator.is-center.is-active[data-dock-available="true"]').waitFor(); await page.keyboard.press("Escape"); await page.mouse.up(); await page.waitForTimeout(30)
     if (await dockHost("chat").getAttribute("data-panel-group") !== "editor-group" || await dock.locator(".affino-dock-preview").count()) throw new Error("Escape left a preview or committed the move")
     if (before !== await page.getByTestId("dock-layout-changes").textContent()) throw new Error("cancel emitted a committed layout event")
   })
@@ -243,7 +250,7 @@ try {
     if (!miniBox) throw new Error("independent panel tab unavailable")
     await page.mouse.move(miniBox.x + miniBox.width / 2, miniBox.y + miniBox.height / 2); await page.mouse.down(); await page.mouse.move(miniBox.x + miniBox.width / 2 + 10, miniBox.y + miniBox.height / 2, { steps: 2 }); await center.waitFor({ state: "visible" })
     const centerBox = await center.boundingBox(); if (!centerBox) throw new Error("independent center zone unavailable")
-    await page.mouse.move(centerBox.x + centerBox.width / 2, centerBox.y + centerBox.height / 2, { steps: 4 }); await independent.locator(".affino-dock-preview").waitFor(); await page.mouse.up(); await page.waitForTimeout(30)
+    await page.mouse.move(centerBox.x + centerBox.width / 2, centerBox.y + centerBox.height / 2, { steps: 4 }); await independent.locator('.affino-dock-drop-indicator.is-center.is-active[data-dock-available="true"]').waitFor(); if (await independent.locator(".affino-dock-preview").count()) throw new Error("center docking rendered a directional group preview"); await page.mouse.up(); await page.waitForTimeout(30)
     if (await independent.locator('.affino-dock-panel-host[data-panel-id="mini-b"]').getAttribute("data-panel-group") !== "independent-right" || await dockHost("chat").getAttribute("data-panel-group") !== mainBefore) throw new Error("local move in the second workspace affected the first")
     const selectionAfterLocal = await page.evaluate(() => window.getSelection()?.toString() ?? "")
     if (selectionAfterLocal) throw new Error(`tab dragging selected page text: start=${selectionAtStart.slice(0, 40)} (${selectionAtStart.length}), cross=${selectionAfterCross.slice(0, 40)} (${selectionAfterCross.length}), local=${selectionAfterLocal.slice(0, 40)} (${selectionAfterLocal.length})`)
@@ -266,6 +273,132 @@ try {
   await check("63 legitimate panel opening while maximized survives restore", async () => { await page.getByRole("button", { name: "Open panel in maximized group" }).click(); if (await dockHost("late-panel").getAttribute("data-panel-group") !== "inspector-group") throw new Error("unassigned open did not target maximized group"); await page.getByRole("button", { name: "Restore presentation", exact: true }).click(); if (await dockHost("late-panel").getAttribute("data-panel-group") !== "inspector-group" || await dock.getAttribute("data-dockview-id") !== "split-playground") throw new Error("restore lost canonical panel mutation") })
   await check("64 restricted group rejects collapse and maximize", async () => { const group = dockGroup("restricted-group"), collapse = group.getByRole("button", { name: "Collapse region restricted-group" }), maximize = group.getByRole("button", { name: "Maximize group restricted-group" }); if (!(await collapse.isDisabled()) || !(await maximize.isDisabled()) || await group.getAttribute("data-collapsed") !== "false") throw new Error("restricted group controls were not disabled") })
   await check("65 collapsed preferences serialize and reset cleanly", async () => { await page.getByRole("button", { name: "Collapse Explorer to rail" }).click(); await page.getByTestId("dock-save").click(); await page.getByTestId("dock-reset").click(); if (await dockGroup("explorer-group").getAttribute("data-collapsed") !== "false") throw new Error("reset retained collapsed preference"); await page.getByTestId("dock-restore").click(); if (await dockGroup("explorer-group").getAttribute("data-collapsed") !== "true") throw new Error("serialized collapsed preference did not restore"); await dockGroup("explorer-group").getByRole("button", { name: "Expand region explorer-group" }).click() })
+
+  await check("66 drop indicators and Core candidate previews across themes, groups, and viewport sizes", async () => {
+    const visualDirectory = `${artifactDirectory}/drop-feedback`
+    await mkdir(visualDirectory, { recursive: true })
+    const themes = {
+      light: { background: "#ffffff", color: "#1f2937", border: "#94a3b8", active: "#2563eb", invalid: "#b91c1c", preview: "rgb(37 99 235 / 14%)" },
+      dark: { background: "#1e293b", color: "#f1f5f9", border: "#64748b", active: "#60a5fa", invalid: "#f87171", preview: "rgb(96 165 250 / 20%)" },
+    }
+    const viewports = { wide: { width: 1440, height: 1100 }, narrow: { width: 720, height: 1050 } }
+    const visualDock = page.locator(".directional-dockview")
+    const themeStyle = async theme => visualDock.evaluate((element, colors) => {
+      const styles = element.style
+      styles.setProperty("--affino-dock-panel-background", colors.background)
+      styles.setProperty("--affino-dock-color", colors.color)
+      styles.setProperty("--affino-dock-border", colors.border)
+      styles.setProperty("--affino-dock-drop-active", colors.active)
+      styles.setProperty("--affino-dock-drop-invalid", colors.invalid)
+      styles.setProperty("--affino-dock-preview-border", colors.active)
+      styles.setProperty("--affino-dock-preview-background", colors.preview)
+      styles.setProperty("--affino-dock-drop-indicator-background", colors.background)
+      styles.setProperty("--affino-dock-drop-indicator-color", colors.color)
+      styles.setProperty("--affino-dock-drop-indicator-border", colors.border)
+      styles.setProperty("--affino-dock-drop-indicator-active-color", colors.background)
+      styles.setProperty("--affino-dock-drop-indicator-unavailable-background", colors.background)
+      styles.setProperty("--affino-dock-drop-indicator-unavailable-color", colors.invalid)
+    }, themes[theme])
+    const candidateFor = async (panelId, targetGroupId, position) => page.evaluate(({ panelId, targetGroupId, position }) => {
+      const engine = window.__affinoDockviewDemoEngine
+      const container = document.querySelector('[data-dockview-id="split-playground"]')
+      if (!engine || !container) throw new Error("Dockview demo engine/container is unavailable")
+      const bounds = container.getBoundingClientRect()
+      const candidate = engine.getDockCandidate({ type: "dockPanel", panelId, targetGroupId, position }, { x: 0, y: 0, width: bounds.width, height: bounds.height }, 5)
+      const find = (nodes, id) => { for (const node of nodes ?? []) { if (node.id === id) return node; const nested = find(node.children, id); if (nested) return nested } return null }
+      const target = find(candidate.layout.root ? [candidate.layout.root] : [], targetGroupId)
+      const placement = candidate.panelGroupId ? find(candidate.resolved, candidate.panelGroupId) : null
+      return { status: candidate.result.status, reason: candidate.result.reason ?? null, panelGroupId: candidate.panelGroupId, rect: placement?.rect ?? null, targetPanelIds: target?.panelIds ?? null }
+    }, { panelId, targetGroupId, position })
+    const setInitialLayout = async () => { await page.evaluate(() => window.__affinoDockviewDemoEngine?.reset()); await page.waitForTimeout(60) }
+    const hoverDrop = async (panelId, targetGroupId, position) => {
+      await setInitialLayout()
+      const target = dockGroup(targetGroupId), source = dockTab(panelId)
+      await target.scrollIntoViewIfNeeded(); await source.scrollIntoViewIfNeeded()
+      if (await source.getAttribute("aria-selected") !== "true") await source.click()
+      const sourceBox = await source.boundingBox(), zone = target.locator(`.affino-dock-zone[data-dock-position="${position}"]`)
+      if (!sourceBox) throw new Error(`missing ${panelId} tab for ${targetGroupId}/${position}`)
+      const expected = await candidateFor(panelId, targetGroupId, position)
+      await page.mouse.move(sourceBox.x + sourceBox.width / 2, sourceBox.y + sourceBox.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(sourceBox.x + sourceBox.width / 2 + 10, sourceBox.y + sourceBox.height / 2 + 2, { steps: 2 })
+      if (!(await visualDock.getAttribute("class"))?.includes("is-dragging")) throw new Error(`drag did not activate for ${panelId}/${targetGroupId}/${position}; tab=${JSON.stringify({ box: sourceBox, disabled: await source.getAttribute("aria-disabled"), movable: await page.evaluate(id => window.__affinoDockviewDemoEngine?.getPanelDefinition(id)?.movable, panelId) })}`)
+      if (!(await target.isVisible())) throw new Error(`target group ${targetGroupId} is hidden during visual acceptance`)
+      await zone.waitFor({ state: "visible" })
+      const zoneBox = await zone.boundingBox()
+      if (!zoneBox) throw new Error(`missing hit area for ${targetGroupId}/${position}`)
+      await page.mouse.move(zoneBox.x + zoneBox.width / 2, zoneBox.y + zoneBox.height / 2, { steps: 6 })
+      const indicator = target.locator(`.affino-dock-drop-indicator[data-dock-position="${position}"].is-active`)
+      await indicator.waitFor({ state: "visible" })
+      if ((await indicator.getAttribute("data-dock-available")) !== String(expected.status !== "rejected")) throw new Error(`indicator/Core status mismatch ${targetGroupId}/${position}: ${JSON.stringify(expected)}`)
+      return { target, indicator, expected }
+    }
+    const compareRects = (actual, expected, context) => {
+      if (!actual || !expected || Math.abs(actual.x - expected.x) > 2 || Math.abs(actual.y - expected.y) > 2 || Math.abs(actual.width - expected.width) > 2 || Math.abs(actual.height - expected.height) > 2) throw new Error(`${context} geometry mismatch: ${JSON.stringify({ actual, expected })}`)
+    }
+    for (const [viewportName, viewport] of Object.entries(viewports)) {
+      await page.setViewportSize(viewport)
+      await page.waitForTimeout(80)
+      for (const [themeName, theme] of Object.entries(themes)) {
+        await themeStyle(themeName)
+        await page.waitForTimeout(30)
+        for (const [groupName, targetGroupId] of [["ordinary", "editor-group"], ["nested", "output-group"]]) {
+          await setInitialLayout()
+          await dockGroup(targetGroupId).scrollIntoViewIfNeeded()
+          await visualDock.screenshot({ path: `${visualDirectory}/${groupName}-${themeName}-${viewportName}-before.png` })
+          for (const position of ["center", "left", "right", "top", "bottom"]) {
+            const { target, indicator, expected } = await hoverDrop("insert", targetGroupId, position)
+            const activeGlyphs = await target.locator(".affino-dock-drop-indicator.is-active").count()
+            if (activeGlyphs !== 1) throw new Error(`${targetGroupId}/${position} highlighted ${activeGlyphs} directions`)
+            if (expected.status === "rejected") {
+              if (await visualDock.locator(".affino-dock-preview").count()) throw new Error(`rejected ${targetGroupId}/${position} rendered a valid preview`)
+              if (!(await visualDock.locator(".affino-dock-invalid-feedback").count())) throw new Error(`rejected ${targetGroupId}/${position} had no invalid feedback`)
+            } else if (position === "center") {
+              if (await visualDock.locator(".affino-dock-preview").count()) throw new Error("center docking rendered a directional preview")
+              if (!(await target.locator(".is-insertion-before, .is-insertion-after").count())) throw new Error("center docking did not mark its tab insertion point")
+            } else {
+              const preview = visualDock.locator(".affino-dock-preview").first()
+              await preview.waitFor()
+              const previewGroup = await preview.getAttribute("data-preview-group")
+              if (previewGroup !== expected.panelGroupId || await preview.getAttribute("data-preview-target") !== targetGroupId || await preview.getAttribute("data-preview-position") !== position) throw new Error(`preview identity differs from Core candidate: ${JSON.stringify({ previewGroup, expected })}`)
+              const rootBox = await visualDock.boundingBox(), previewBox = await preview.boundingBox()
+              if (!rootBox || !previewBox || !expected.rect) throw new Error("candidate preview geometry unavailable")
+              compareRects({ x: previewBox.x - rootBox.x, y: previewBox.y - rootBox.y, width: previewBox.width, height: previewBox.height }, expected.rect, `${targetGroupId}/${position} candidate`)
+            }
+            await visualDock.screenshot({ path: `${visualDirectory}/${groupName}-${themeName}-${viewportName}-${position}.png` })
+            await page.mouse.up()
+            await page.waitForTimeout(50)
+            if (expected.status !== "rejected") {
+              const actualGroupId = await dockHost("insert").getAttribute("data-panel-group")
+              if (actualGroupId !== expected.panelGroupId) throw new Error(`drop placed insert in ${actualGroupId}, expected ${expected.panelGroupId}`)
+              if (position === "center") {
+                const finalOrder = await groupOrder(targetGroupId)
+                if (JSON.stringify(finalOrder) !== JSON.stringify(expected.targetPanelIds)) throw new Error(`center insertion differs from Core candidate: ${JSON.stringify({ finalOrder, expected: expected.targetPanelIds })}`)
+              } else {
+                const finalBox = await dockGroup(expected.panelGroupId).boundingBox(), rootBox = await visualDock.boundingBox()
+                if (!finalBox || !rootBox || !expected.rect) throw new Error("final directional group geometry unavailable")
+                compareRects({ x: finalBox.x - rootBox.x, y: finalBox.y - rootBox.y, width: finalBox.width, height: finalBox.height }, expected.rect, `${targetGroupId}/${position} committed`)
+              }
+            } else if (await dockHost("insert").getAttribute("data-panel-group") !== "inspector-group") throw new Error(`rejected ${targetGroupId}/${position} changed the source placement`)
+          }
+        }
+        // A group-level rejection must look unavailable and must never draw a placement rectangle.
+        await setInitialLayout()
+        const { indicator } = await hoverDrop("insert", "restricted-group", "left")
+        if (await indicator.getAttribute("data-dock-available") !== "false" || await visualDock.locator(".affino-dock-preview").count() || !(await visualDock.locator(".affino-dock-invalid-feedback").count())) throw new Error("restricted target did not render explicit invalid feedback")
+        await visualDock.screenshot({ path: `${visualDirectory}/restricted-${themeName}-${viewportName}-left.png` })
+        await page.mouse.up(); await setInitialLayout()
+        // A panel-level position policy is also enforced by Core and is visible as unavailable.
+        const { indicator: policyIndicator } = await hoverDrop("chat", "editor-group", "left")
+        if (await policyIndicator.getAttribute("data-dock-available") !== "false" || await visualDock.locator(".affino-dock-preview").count()) throw new Error("panel position policy looked like a permitted target")
+        await visualDock.screenshot({ path: `${visualDirectory}/panel-policy-${themeName}-${viewportName}-left.png` })
+        await page.mouse.up()
+      }
+    }
+    await page.setViewportSize(viewports.wide)
+    await themeStyle("light")
+    await setInitialLayout()
+  })
 
   await page.screenshot({ path: `${artifactDirectory}/split-workspaces.png`, fullPage: true })
   await page.locator(".lifecycle-example").screenshot({ path: `${artifactDirectory}/lifecycle-overflow.png` })

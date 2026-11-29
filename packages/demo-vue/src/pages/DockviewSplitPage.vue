@@ -34,6 +34,8 @@ const dockPanelDefinitions = [
   { id: "late-panel", title: "Late panel" },
 ]
 const dockEngine = createDockviewEngine({ layout: dockDefaultLayout, panels: dockPanelDefinitions })
+declare global { interface Window { __affinoDockviewDemoEngine?: DockviewEngine } }
+if (import.meta.env.DEV && typeof window !== "undefined") window.__affinoDockviewDemoEngine = dockEngine
 const dockComponents = Object.fromEntries(dockPanelDefinitions.map(({ id, title }) => [id, defineComponent({
   name: `DockPanel_${id}`,
   setup() {
@@ -72,7 +74,7 @@ function expandExplorer() { dockEngine.dispatch({ type: "expandRegion", nodeId: 
 function maximizeInspector() { dockEngine.dispatch({ type: "maximizeGroup", groupId: "inspector-group" }) }
 function restorePresentation() { dockEngine.dispatch({ type: "restorePresentation" }) }
 function openLatePanel() { dockEngine.dispatch({ type: "openPanel", panelId: "late-panel" }) }
-onUnmounted(() => { dockEngine.dispose(); independentEngine.dispose(); lifecycleEngine.dispose() })
+onUnmounted(() => { if (typeof window !== "undefined" && window.__affinoDockviewDemoEngine === dockEngine) delete window.__affinoDockviewDemoEngine; dockEngine.dispose(); independentEngine.dispose(); lifecycleEngine.dispose() })
 
 const PanelCard = defineComponent({ props: { title: { type: String, required: true } }, setup(props, { slots }) { return () => h("article", { class: "panel-card" }, [h("h3", props.title), ...(slots.default?.() ?? [])]) } })
 const TreeRows = defineComponent({ setup() { return () => h("ul", { class: "tree-rows" }, ["Distribution", "Feeders", "Protection", "Substation 04"].map((row, index) => h("li", { key: row, style: { paddingLeft: `${index * 10}px` } }, row))) } })

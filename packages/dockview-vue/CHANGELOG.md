@@ -2,6 +2,7 @@
 
 ## 0.2.1
 
+- Replace full-group drag-zone fills with compact direction indicators, Core-aligned split previews, and tab insertion feedback.
 - Enable bidirectional sibling cascade for Dockview and AffinoSplitView pointer and keyboard resizing.
 
 ## 0.2.0

@@ -42,7 +42,7 @@ export type DockviewGroupHeaderProps = Readonly<{
   tablistProps: Readonly<{ role: "tablist"; "aria-orientation": "horizontal"; "aria-label": string; "data-dock-position": "center"; "data-dock-target": string }>
 }>
 type GroupView = { id: string; panelIds: readonly string[]; active: string | null; showHeader?: boolean }
-type DragState = { panelId: string; sourceGroupId: string; pointerId: number; startX: number; startY: number; clientX: number; clientY: number; rootX: number; rootY: number; active: boolean; targetGroupId: string | null; position: DockPosition | null; insertionIndex?: number; candidate: DockCandidate | null; origin: HTMLElement; originalUserSelect: string }
+type DragState = { panelId: string; sourceGroupId: string; pointerId: number; startX: number; startY: number; clientX: number; clientY: number; rootX: number; rootY: number; active: boolean; targetGroupId: string | null; position: DockPosition | null; insertionIndex?: number; candidate: DockCandidate | null; options?: Readonly<Record<DockPosition, DockCandidate>>; origin: HTMLElement; originalUserSelect: string }
 type SplitDrag = { split: DockSplitNode; childIndex: number; pointerId: number; startCoordinate: number; startSize: number; candidate: DockResizeCandidate | null; origin: HTMLElement; originalUserSelect: string }
 const positions: readonly DockPosition[] = ["center", "left", "right", "top", "bottom"]
 
@@ -84,7 +84,7 @@ export const AffinoDockview = defineComponent({
     const preview = computed(() => {
       const current = drag.value, candidate = current?.candidate
       if (!candidate || candidate.result.status !== "committed") return null
-      if (candidate.command.position === "center" && candidate.targetGroupId === current.sourceGroupId) return null
+      if (candidate.command.position === "center") return null
       return candidate
     })
     // Keep committed DOM as the hit-test surface while dragging. The candidate's resolved
@@ -194,11 +194,11 @@ export const AffinoDockview = defineComponent({
       const tabList = hoveredTab && inWorkspace(hoveredTab) ? hoveredTab.closest<HTMLElement>("[role=tablist][data-dock-position][data-dock-target]") : null
       const hitZone = hits.find(element => element.matches(".affino-dock-zone[data-dock-position][data-dock-target]") && inWorkspace(element))
       const zone = tabList ?? hitZone
-      if (!zone) { drag.value = { ...current, clientX: event.clientX, clientY: event.clientY, targetGroupId: null, position: null, insertionIndex: undefined, candidate: null }; applyRects(); return }
+      if (!zone) { drag.value = { ...current, clientX: event.clientX, clientY: event.clientY, targetGroupId: null, position: null, insertionIndex: undefined, candidate: null, options: undefined }; applyRects(); return }
       const targetGroupId = zone.dataset.dockTarget!, position = zone.dataset.dockPosition as DockPosition
-      let insertionIndex: number | undefined
+      const targetGroup = groupsFor(snapshot.value.layout.root).find(group => group.id === targetGroupId)
+      let insertionIndex: number | undefined = position === "center" && targetGroup ? targetGroup.panelIds.length : undefined
       if (position === "center") {
-        const targetGroup = groupsFor(snapshot.value.layout.root).find(group => group.id === targetGroupId)
         if (hoveredTab && targetGroup) {
           const box = hoveredTab.getBoundingClientRect()
           const before = event.clientX < box.left + box.width / 2
@@ -213,7 +213,11 @@ export const AffinoDockview = defineComponent({
       }
       const command: Extract<DockCommand, { type: "dockPanel" }> = { type: "dockPanel", panelId: current.panelId, targetGroupId, position, ...(insertionIndex === undefined ? {} : { insertionIndex }) }
       const candidate = props.engine.getDockCandidate(command, { x: 0, y: 0, ...measured.value }, props.splitterSize)
-      drag.value = { ...current, clientX: event.clientX, clientY: event.clientY, targetGroupId, position, insertionIndex, candidate }
+      const options = current.targetGroupId === targetGroupId && current.options ? current.options : Object.freeze(Object.fromEntries(positions.map(optionPosition => {
+        const optionCommand: Extract<DockCommand, { type: "dockPanel" }> = { type: "dockPanel", panelId: current.panelId, targetGroupId, position: optionPosition, ...(optionPosition === "center" && insertionIndex !== undefined ? { insertionIndex } : {}) }
+        return [optionPosition, props.engine.getDockCandidate(optionCommand, { x: 0, y: 0, ...measured.value }, props.splitterSize)]
+      })) as Record<DockPosition, DockCandidate>)
+      drag.value = { ...current, clientX: event.clientX, clientY: event.clientY, targetGroupId, position, insertionIndex, candidate, options }
       applyRects()
     }
     function onWindowPointerMove(event: PointerEvent) {
@@ -316,6 +320,11 @@ export const AffinoDockview = defineComponent({
         })
         const fallbackActions = [collapsed ? h("button", { type: "button", title: `Expand region ${group.id}`, "aria-label": `Expand region ${group.id}`, onClick: actions.expand }, "›") : h("button", { type: "button", title: `Collapse region ${group.id}`, "aria-label": `Collapse region ${group.id}`, disabled: !canCollapse, onClick: () => actions.collapse() }, "−"), maximized ? h("button", { type: "button", title: "Restore workspace presentation", "aria-label": "Restore workspace presentation", onClick: actions.restore }, "↙") : h("button", { type: "button", title: `Maximize group ${group.id}`, "aria-label": `Maximize group ${group.id}`, disabled: !canMaximize, onClick: actions.maximize }, "□")]
         const zones = positions.map(position => h("div", { key: position, class: ["affino-dock-zone", `is-${position}`, { "is-active": drag.value?.targetGroupId === group.id && drag.value.position === position, "is-invalid": drag.value?.targetGroupId === group.id && drag.value.position === position && drag.value.candidate?.result.status === "rejected" }], "data-dock-position": position, "data-dock-target": group.id, "aria-hidden": "true" }))
+        const dropIndicators = drag.value?.active && drag.value.targetGroupId === group.id ? h("div", { class: "affino-dock-drop-indicators", "aria-hidden": "true", "data-drop-indicators-for": group.id }, positions.map(position => {
+          const option = drag.value?.options?.[position], available = option !== undefined && option.result.status !== "rejected"
+          const glyph = position === "center" ? "+" : position === "left" ? "←" : position === "right" ? "→" : position === "top" ? "↑" : "↓"
+          return h("span", { key: position, class: ["affino-dock-drop-indicator", `is-${position}`, { "is-active": drag.value?.position === position, "is-unavailable": !available }], "data-dock-position": position, "data-dock-available": String(available), "data-dock-reason": option?.result.reason }, glyph)
+        })) : null
         const tabs = group.panelIds.map((id, tabIndex): DockviewHeaderTab => {
           const definition = props.engine.getPanelDefinition(id), title = definition?.title ?? id
           const insertion = drag.value?.targetGroupId === group.id && drag.value.position === "center" ? drag.value.insertionIndex : undefined
@@ -332,7 +341,7 @@ export const AffinoDockview = defineComponent({
         const headerProps: DockviewGroupHeaderProps = Object.freeze({ groupId: group.id, panelIds: group.panelIds, activePanelId: group.active, actions, tabs: Object.freeze(tabs), tablistProps })
         const showHeader = group.showHeader ?? props.showGroupHeaders
         const header = !showHeader ? null : h("div", { class: "affino-dock-tab-header", "data-group-header": group.id }, slots.groupHeader ? slots.groupHeader(headerProps) : [h("div", { class: "affino-dock-tabs", ...tablistProps }, defaultTabs), overflow, h("div", { class: "affino-dock-header-actions" }, slots.headerActions ? slots.headerActions(actions) : fallbackActions)])
-        return h("section", { key: group.id, class: ["affino-dock-group", { "is-drop-target": drag.value?.targetGroupId === group.id, "is-collapsed": collapsed, "is-maximized": maximized }], "data-group-id": group.id, "data-visible": String(view?.visible !== false), "data-collapsed": String(collapsed), style: { "--affino-dock-header-height": showHeader ? "30px" : "0px" } }, [header, ...zones])
+        return h("section", { key: group.id, class: ["affino-dock-group", { "is-drop-target": drag.value?.targetGroupId === group.id, "is-collapsed": collapsed, "is-maximized": maximized }], "data-group-id": group.id, "data-visible": String(view?.visible !== false), "data-collapsed": String(collapsed), style: { "--affino-dock-header-height": showHeader ? "30px" : "0px" } }, [header, ...zones, dropIndicators])
       })
       const contents = groups.value.flatMap(group => group.panelIds.map(id => {
         const component = props.panels[id]
@@ -363,13 +372,13 @@ export const AffinoDockview = defineComponent({
         })
       }
       visitSplitters(renderLayout.value.root, rects.value[0] ?? null)
-      const previewNode = drag.value?.candidate?.result.status === "committed" && drag.value.candidate.panelGroupId ? resolvedById(drag.value.candidate.panelGroupId, drag.value.candidate.resolved) : null
+      const previewNode = drag.value?.position !== "center" && drag.value?.candidate?.result.status === "committed" && drag.value.candidate.panelGroupId ? resolvedById(drag.value.candidate.panelGroupId, drag.value.candidate.resolved) : null
       return h("div", { ref: root, class: ["affino-dockview", { "is-dragging": drag.value?.active }], "data-dockview-id": props.workspaceId, tabindex: -1, onVnodeUpdated: measure }, [
         ...groupNodes,
         ...contents,
         ...splitters,
         ...(drag.value?.active ? [h("div", { class: "affino-dock-drag-ghost", style: { left: `${drag.value.clientX - drag.value.rootX + 12}px`, top: `${drag.value.clientY - drag.value.rootY + 12}px` }, "aria-hidden": "true" }, props.engine.getPanelDefinition(drag.value.panelId)?.title ?? drag.value.panelId)] : []),
-        ...(previewNode && drag.value?.candidate?.result.status === "committed" ? [h("div", { class: "affino-dock-preview", style: { left: `${previewNode.rect.x}px`, top: `${previewNode.rect.y}px`, width: `${previewNode.rect.width}px`, height: `${previewNode.rect.height}px` }, "data-preview-group": previewNode.id, "data-preview-feasible": drag.value.candidate.diagnostics.every(item => item.feasible) ? "true" : "false", "aria-hidden": "true" })] : []),
+        ...(previewNode && drag.value?.candidate?.result.status === "committed" ? [h("div", { class: "affino-dock-preview", style: { left: `${previewNode.rect.x}px`, top: `${previewNode.rect.y}px`, width: `${previewNode.rect.width}px`, height: `${previewNode.rect.height}px` }, "data-preview-group": previewNode.id, "data-preview-target": drag.value.targetGroupId, "data-preview-position": drag.value.position, "data-preview-feasible": drag.value.candidate.diagnostics.every(item => item.feasible) ? "true" : "false", "aria-hidden": "true" })] : []),
         ...(drag.value?.active && drag.value.candidate?.result.status === "rejected" ? [h("div", { class: "affino-dock-invalid-feedback", role: "status" }, drag.value.candidate.result.reason ?? "Docking is not allowed")] : []),
       ])
     }
