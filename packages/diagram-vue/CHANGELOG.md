@@ -1,5 +1,11 @@
 # @affino/diagram-vue
 
+## 0.39.0
+
+### Minor Changes
+
+- Updated the workspace dependency to `@affino/diagram-core` 0.41.0 so adapter consumers resolve the compatible Core release.
+
 ## 0.38.0
 
 ### Minor Changes
