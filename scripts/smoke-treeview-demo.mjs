@@ -4,7 +4,7 @@ import { spawn } from "node:child_process"
 import { setTimeout as delay } from "node:timers/promises"
 import { chromium } from "@playwright/test"
 
-const route = process.env.TREEVIEW_DEMO_URL ?? "http://localhost:5174/treeview"
+const route = process.env.TREEVIEW_DEMO_URL ?? "http://127.0.0.1:5174/treeview"
 const routeUrl = new URL(route)
 const scrollTop = Number.parseInt(process.env.TREEVIEW_SMOKE_SCROLL_TOP ?? "18000", 10)
 const searchQuery = process.env.TREEVIEW_SMOKE_QUERY ?? "depth 6"

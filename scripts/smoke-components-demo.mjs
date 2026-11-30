@@ -2,8 +2,24 @@ import { spawn } from "node:child_process"
 import { setTimeout as delay } from "node:timers/promises"
 import { chromium } from "@playwright/test"
 
-const baseUrl = process.env.COMPONENT_DEMO_URL ?? "http://localhost:5174"
+const baseUrl = process.env.COMPONENT_DEMO_URL ?? "http://127.0.0.1:5174"
 const timeoutMs = Number.parseInt(process.env.COMPONENT_DEMO_SERVER_TIMEOUT_MS ?? "15000", 10)
+
+async function stopServer(server) {
+  if (process.platform === "win32") {
+    server.kill("SIGTERM")
+  } else {
+    try {
+      process.kill(-server.pid, "SIGTERM")
+    } catch {
+      server.kill("SIGTERM")
+    }
+  }
+  await Promise.race([
+    new Promise((resolve) => server.once("exit", resolve)),
+    delay(3000),
+  ])
+}
 
 async function isAvailable() {
   try {
@@ -29,7 +45,7 @@ async function startServer() {
     if (await isAvailable()) return child
     await delay(250)
   }
-  child.kill("SIGTERM")
+  await stopServer(child)
   throw new Error(`timed out waiting for ${baseUrl}\n${output}`)
 }
 
@@ -69,7 +85,6 @@ try {
 } finally {
   await browser?.close()
   if (server) {
-    server.kill("SIGTERM")
-    if (server.connected) server.disconnect()
+    await stopServer(server)
   }
 }
