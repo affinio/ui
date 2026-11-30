@@ -12,7 +12,7 @@ Interactive creation defaults to `simple` when no routing mode was explicitly re
 
 `normalizeOrthogonalRoute()` is the shared finite-coordinate, duplicate, collinearity, reversal, and orthogonality validator. The new `setEdgeRoute` command validates the full resolved route and stores intermediate points with `routing.mode: "manual"`; its patch preserves edge identity and is undoable. Manual route resolution retains stored interior points and repairs only endpoint legs if their resolved coordinates change. Unrouted legacy edges keep their old straight/diagonal point semantics. Simple automatic segment dragging adjusts the selected segment locally and commits the exact edited route as manual geometry rather than running the automatic solver again.
 
-Automatic endpoint preview now substitutes the candidate endpoint into an isolated entity view and calls Core geometry resolution, so the route displayed for the endpoint candidate is the same calculation used after the endpoint command commits. Creation preview and commit use one captured route candidate/options set; `routeHint` keeps the simple auto candidate on the displayed side where feasible, while endpoint alignment still simplifies to a direct route. The playground starts a free connector on an empty-canvas click, supports click-to-place bends, exposes Finish route/Cancel route controls, supports Enter/Escape, and renders Core's transient route as a polyline.
+Automatic endpoint preview now substitutes the candidate endpoint into an isolated entity view and calls Core geometry resolution, so the route displayed for the endpoint candidate is the same calculation used after the endpoint command commits. Creation preview and commit use one captured route candidate/options set; `routeHint` keeps the simple auto candidate on the displayed side where feasible, while endpoint alignment still simplifies to a direct route. The playground starts a free connector on the first empty-canvas click and finishes it on the next canvas click. Finish route/Cancel route controls and Enter/Escape remain available, and Core's transient route is rendered as a polyline.
 
 ## Files and API surface
 
@@ -27,7 +27,7 @@ No separately published package or routing dependency was added. Existing endpoi
 
 ## Gesture contract in the current playground
 
-With Connector selected, pointer down on the canvas begins the route at a free point or existing snap target. Clicking later canvas positions places explicit route bends. Move updates the active terminal preview. Finish route or Enter commits; Cancel route or Escape cancels. Explicitly placed bends are persisted as manual route points. A drag-only simple connector without placed bends remains automatic. The ghost is a transient SVG polyline from `edgeCreationPreview.path` and is not a scene entity.
+With Connector selected, the first canvas click begins a persistent route at a free point or existing snap target. Moving the pointer previews a route and locks the initial direction after 30 CSS pixels and fixes the first leg at that length; a perpendicular deviation of 8 CSS pixels activates the first elbow. Further deliberate perpendicular movement adds right-angle elbows. These screen-space thresholds are zoom-aware. Shift holds the current segment axis. The next canvas click sets the free endpoint and commits; snapping to a port or junction also commits. Finish route or Enter commits the current preview, while Cancel route or Escape cancels. The transient SVG polyline comes from `edgeCreationPreview.path` and is not a scene entity.
 
 This UI is not yet a complete professional connector workbench. It does not expose a full fixture reset/debug panel, route mode control, junction creation gesture, port-direction configuration, or rich valid/invalid attachment presentation. Axis hysteresis, jitter filtering, pointer capture-loss acceptance, stacking disambiguation, and all zoom-level segment interactions still need browser validation.
 
@@ -80,7 +80,7 @@ These are local microbenchmarks of 200 pure route calls and 100 transient Core p
 |---|---|
 | R1 routing contract and simple route regressions | Partial: implemented simple families, normalization, and focused mathematical checks; no broad randomized corpus. |
 | R2 shared preview and commit pipeline | Partial: Core creation and endpoint candidate geometry share Core resolution; no browser preview equality suite. |
-| R3 free connector drawing | Partial: canvas start, click bends, finish/cancel controls wired; no jitter/hysteresis or browser acceptance. |
+| R3 free connector drawing | Implemented for the playground: two-click finish, zoom-aware 30 CSS-pixel initial stub / 8 CSS-pixel turn tolerance, stable right-angle turns, and backtrack rollback; Core tests and 50/50 Chromium acceptance checks pass. |
 | R4 local segment manipulation | Partial: simple route segment edits become manual geometry and undo; advanced legacy remains solver-based. |
 | R5 endpoint adjustment | Partial: existing reconnect/move commands retained; auto preview uses candidate route resolution, manual route endpoints repaired. |
 | R6 snapping, stacking, junctions | Existing Core snapping/junction models retained; requested segment attachment/disambiguation and dedicated browser cases not completed. |
@@ -93,7 +93,7 @@ R2 extends the playground with a focused `/diagram/connectors` Connector Workben
 
 ### Gesture and preview contract
 
-- Pointer down begins a route on empty canvas or a captured attachment target. Pointer movement maintains a full Core candidate; pointer up commits without requiring Finish. A click places/retains a bend; movement direction changes create route turns. Escape, pointer cancellation/lost capture, and tool change clear the transient gesture.
+- The first canvas click begins a persistent route on empty canvas or at a captured attachment target. Pointer movement maintains a full Core candidate with a fixed 30 CSS-pixel initial leg, 8 CSS-pixel turn tolerance, and stable right-angle turns. The next canvas click commits the endpoint; snapping to a port or junction also commits. Escape, pointer cancellation, and tool change clear the transient gesture.
 - Dragging a route segment previews a local edit and commits that exact route as manual geometry. Endpoint edits preview resolved port/point candidates and retain connector identity. Explicit Shift junction branching uses existing junction topology; geometric crossings and segment snaps remain independent.
 - Workbench captures normalized route points and endpoint bindings from the last Core preview and committed rendered geometry. The final browser run recorded `previewEqualsCommit: true` and `orthogonal: true` in all 19 cases that emitted preview/commit geometry records, including free routes, multi-bends, port creation, endpoint attachment/detachment, endpoint snapping, creation undo/redo, and changed viewport zoom. `artifacts/diagram-connectors/acceptance-results.json` contains the executed records.
 

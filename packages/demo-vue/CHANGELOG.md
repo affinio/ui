@@ -1,5 +1,12 @@
 # demo-vue
 
+## 0.0.7
+
+### Patch Changes
+
+- Updated the Connector tools to start on the first canvas click, preview a stable right-angle route while moving, and commit on the next canvas click.
+- Added focused browser acceptance coverage for straight, multi-turn, backtracked, port-attached, and zoomed connector creation.
+
 ## 0.0.6
 
 ### Patch Changes

@@ -1598,6 +1598,22 @@ describe("diagram-vue", () => {
     controller.dispose()
   })
 
+  it("does not capture the pointer when starting a persistent click-created connector", () => {
+    const controller = useDiagramEngine()
+    const captured = vi.fn()
+    const pointer = useDiagramPointerController(controller, {
+      setPointerCapture: captured,
+      toWorldPoint: (event) => ({ x: event.clientX, y: event.clientY }),
+    })
+
+    expect(pointer.beginEdgePathCreation("click-wire", { pointerId: 8, clientX: 10, clientY: 10 } as PointerEvent, { strategy: "simple" })).toBe(true)
+    expect(captured).not.toHaveBeenCalled()
+    expect(pointer.state.value.edgeCreationPreview).not.toBeNull()
+
+    pointer.dispose()
+    controller.dispose()
+  })
+
   it("keeps selection in the projection even when outside the viewport", () => {
     const controller = useDiagramEngine(scene)
     const selection = useDiagramSelection(controller)

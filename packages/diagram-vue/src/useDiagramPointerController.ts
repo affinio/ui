@@ -109,7 +109,7 @@ export function useDiagramPointerController(controller: DiagramEngineController,
       refresh()
       return accepted
     },
-    beginEdgePathCreation: (id, event, routeOptions) => { options.setPointerCapture?.(event); const accepted = interaction.beginEdgePathCreation(id, toEvent(event), routeOptions); refresh(); return accepted },
+    beginEdgePathCreation: (id, event, routeOptions) => { const accepted = interaction.beginEdgePathCreation(id, toEvent(event), routeOptions); refresh(); return accepted },
     finishEdgePathCreation: (point) => { const accepted = interaction.finishEdgePathCreation(point); refresh(); return accepted },
     beginLineCreation: (id, event) => {
       options.setPointerCapture?.(event)

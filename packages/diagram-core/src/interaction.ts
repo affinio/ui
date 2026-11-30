@@ -8,6 +8,8 @@ import type { DiagramBezierAnchor, DiagramBezierHandleKind, DiagramBezierHandleP
 
 type ScheduleFrame = (callback: () => void) => void
 const AXIS_LOCK_ACTIVATION_TOLERANCE_PX = 4
+const CONNECTOR_CLICK_STUB_PX = 30
+const CONNECTOR_CLICK_TURN_TOLERANCE_PX = 8
 const EMPTY_SNAP_MARKERS: ReadonlyArray<DiagramSnapCandidate> = Object.freeze([])
 type EdgeSegmentDrag = Readonly<{ id: DiagramId; segmentIndex: number; firstSegment: number; lastSegment: number; axis: "horizontal" | "vertical"; path: ReadonlyArray<DiagramPoint>; source: DiagramEdgeEndpoint; target: DiagramEdgeEndpoint; waypointIndex?: number }>
 
@@ -70,6 +72,7 @@ export class DiagramInteractionController {
   private edgeCreationWaypoints: DiagramPoint[] = []
   private edgeGestureAxis: "horizontal" | "vertical" | null = null
   private edgeGestureAnchor: DiagramPoint | null = null
+  private edgeGesturePointerAnchor: DiagramPoint | null = null
   private edgeCreationGestureMoved = false
   private edgeCreationJunctions = new Map<DiagramId, DiagramJunction>()
   private edgeCreationJunctionIds = new Map<"source" | "target", DiagramId>()
@@ -139,6 +142,8 @@ export class DiagramInteractionController {
     if (this.tool === "connect-edge" && this.edgeClickPlacement) {
       this.activePointer = event
       this.latestPoint = event.point
+      this.updateShiftAxis(event.shiftKey === true, event.point)
+      if (this.edgeRouteOptions.strategy === "simple" && this.edgeRouteOptions.mode !== "manual" && !this.dynamicInput) this.updateConnectorGestureTrajectory(event.point)
       this.updateEdgeCreationPreview()
       return
     }
@@ -392,6 +397,7 @@ export class DiagramInteractionController {
     this.edgeCreationRouteHint = routeOptions.routeHint ?? null
     this.edgeGestureAxis = null
     this.edgeCreationGestureMoved = false
+    this.edgeGesturePointerAnchor = event.point
     this.connectorEndpointCaptures.clear()
     this.edgeCreationDocumentRevision = this.engine.getDocumentRevision()
     this.edgeCreationSource = this.snapEndpoint(event.point, event.point, true, "source")
@@ -670,6 +676,7 @@ export class DiagramInteractionController {
       this.latestShiftKey = event.shiftKey === true
       this.updateShiftAxis(event.shiftKey === true, event.point)
       this.latestPoint = event.point
+      if (this.edgeRouteOptions.strategy === "simple" && this.edgeRouteOptions.mode !== "manual" && !this.dynamicInput) this.updateConnectorGestureTrajectory(event.point)
       this.scheduleCreationPreview()
       return
     }
@@ -678,7 +685,7 @@ export class DiagramInteractionController {
       this.latestShiftKey = event.shiftKey === true
       this.dynamicInput = null
       this.updateConnectorGestureDynamicInput(event.point)
-      if (this.edgeRouteOptions.strategy === "simple" && !this.dynamicInput) this.updateConnectorGestureTrajectory(event.point)
+      if (this.edgeRouteOptions.strategy === "simple" && this.edgeRouteOptions.mode !== "manual" && !this.dynamicInput) this.updateConnectorGestureTrajectory(event.point)
       else if (this.startPoint && Math.hypot(event.point.x - this.startPoint.x, event.point.y - this.startPoint.y) * (this.engine.getScene().viewport.zoom || 1) >= 4) this.edgeCreationGestureMoved = true
       this.scheduleCreationPreview()
       return
@@ -775,21 +782,8 @@ export class DiagramInteractionController {
     if (this.engine.isEditingLocked()) { this.cancel(); return }
     if (this.tool === "connect-edge" && this.edgeClickPlacement && this.activePointer?.id === event.id) {
       this.activePointer = null
-      this.latestPoint = event.point
-      this.updateShiftAxis(event.shiftKey === true, event.point)
-      const endpoint = this.snapEndpoint(event.point, this.edgeCreationWaypoints[this.edgeCreationWaypoints.length - 1] ?? this.endpointPoint(this.edgeCreationSource!) ?? this.startPoint!, true, "target")
-      if (endpoint.kind === "port" || endpoint.kind === "junction" || (event.clickCount ?? 0) >= 2) this.finishEdgePathCreation(event.point)
-      else {
-        const snapped = this.endpointPoint(endpoint) ?? event.point
-        const previous = this.edgeCreationWaypoints[this.edgeCreationWaypoints.length - 1] ?? this.endpointPoint(this.edgeCreationSource!)!
-        if (previous.x !== snapped.x || previous.y !== snapped.y) {
-          this.edgeCreationWaypoints.push(snapped)
-          this.edgeEndpointCardinalAngle = null
-          this.shiftAxis = null
-        }
-        this.previewDynamicInput = dynamicInputFor(snapped, snapped)
-        this.updateEdgeCreationPreview()
-      }
+      const endpoint = this.snapEndpoint(this.latestPoint ?? event.point, this.edgeCreationWaypoints[this.edgeCreationWaypoints.length - 1] ?? this.endpointPoint(this.edgeCreationSource!) ?? this.startPoint!, true, "target")
+      this.finishEdgePathCreation(endpoint.kind === "point" ? this.latestPoint ?? event.point : event.point)
       return
     }
     if (!this.activePointer || this.activePointer.id !== event.id) {
@@ -2155,7 +2149,7 @@ export class DiagramInteractionController {
     const sourcePoint = this.endpointPoint(this.edgeCreationSource) ?? resolveEndpoint(this.edgeCreationSource, entities)
     const targetCapture = this.connectorEndpointCaptures.get("target")
     const targetPoint = this.endpointPoint(target) ?? (targetCapture?.endpoint === target ? targetCapture.point : resolveEndpoint(target, entities))
-    if (!this.edgeCreationFirstAxis && !samePoint(sourcePoint, targetPoint)) {
+    if ((!this.edgeClickPlacement || this.edgeRouteOptions.mode === "manual") && !this.edgeCreationFirstAxis && !samePoint(sourcePoint, targetPoint)) {
       this.edgeCreationFirstAxis = Math.abs(targetPoint.x - sourcePoint.x) >= Math.abs(targetPoint.y - sourcePoint.y) ? "horizontal" : "vertical"
     }
     const excluded = new Set<DiagramId>()
@@ -2196,7 +2190,7 @@ export class DiagramInteractionController {
           : fallback
         if (route.diagnostics.some((diagnostic) => diagnostic.code !== "terminal-leads-overlap")) route = fallback
       }
-    } else if (!this.edgeCreationRouteHint && !route.diagnostics.some((diagnostic) => diagnostic.code !== "terminal-leads-overlap")) {
+    } else if ((!this.edgeClickPlacement || this.edgeRouteOptions.mode === "manual") && !this.edgeCreationRouteHint && !route.diagnostics.some((diagnostic) => diagnostic.code !== "terminal-leads-overlap")) {
       const hint = firstRouteTurn(route.path)
       if (hint) {
         this.edgeCreationRouteHint = hint
@@ -2237,8 +2231,10 @@ export class DiagramInteractionController {
   private updateConnectorGestureTrajectory(point: DiagramPoint): void {
     if (!this.edgeCreationId || !this.edgeCreationSource) return
     const zoom = this.engine.getScene().viewport.zoom || 1
-    const turnThreshold = 10 / zoom
+    const clickPlacement = this.edgeClickPlacement && this.edgeRouteOptions.mode !== "manual"
+    const turnThreshold = (clickPlacement ? CONNECTOR_CLICK_TURN_TOLERANCE_PX : 10) / zoom
     const minimumSegment = 14 / zoom
+    const initialSegment = CONNECTOR_CLICK_STUB_PX / zoom
     const source = this.endpointPoint(this.edgeCreationSource) ?? this.startPoint!
     const lastConstraint = this.edgeCreationWaypoints[this.edgeCreationWaypoints.length - 1] ?? source
     const snapCandidate = this.snapEndpoint(point, lastConstraint, true, "target")
@@ -2247,17 +2243,75 @@ export class DiagramInteractionController {
     this.edgeGestureAnchor = anchor
     const dx = resolvedPoint.x - anchor.x, dy = resolvedPoint.y - anchor.y
     if (Math.hypot(dx, dy) * zoom >= 4) this.edgeCreationGestureMoved = true
+    if (clickPlacement && snapCandidate.kind !== "point") {
+      this.latestPoint = point
+      return
+    }
     if (!this.edgeGestureAxis) {
-      if (Math.hypot(dx, dy) * zoom < turnThreshold) return
+      if (Math.hypot(dx, dy) * zoom < (clickPlacement ? initialSegment : turnThreshold)) return
       this.edgeGestureAxis = Math.abs(dx) >= Math.abs(dy) ? "horizontal" : "vertical"
       this.edgeCreationFirstAxis ??= this.edgeGestureAxis
+      if (clickPlacement) {
+        const direction = this.edgeGestureAxis === "horizontal" ? Math.sign(dx) || 1 : Math.sign(dy) || 1
+        this.edgeGestureAnchor = { x: source.x + (this.edgeGestureAxis === "horizontal" ? direction * initialSegment : 0), y: source.y + (this.edgeGestureAxis === "vertical" ? direction * initialSegment : 0) }
+        this.edgeGesturePointerAnchor = resolvedPoint
+        this.latestPoint = this.edgeGestureAxis === "horizontal"
+          ? { x: resolvedPoint.x, y: source.y }
+          : { x: source.x, y: resolvedPoint.y }
+      }
+      return
+    }
+
+    if (clickPlacement && this.latestShiftKey) {
+      this.edgeGesturePointerAnchor = resolvedPoint
+      this.latestPoint = this.edgeGestureAxis === "horizontal"
+        ? { x: resolvedPoint.x, y: anchor.y }
+        : { x: anchor.x, y: resolvedPoint.y }
+      return
+    }
+
+    if (clickPlacement && this.edgeCreationWaypoints.length === 0) {
+      const forwardDistance = this.edgeGestureAxis === "horizontal" ? (resolvedPoint.x - source.x) * Math.sign(anchor.x - source.x) : (resolvedPoint.y - source.y) * Math.sign(anchor.y - source.y)
+      const pointerAnchor = this.edgeGesturePointerAnchor ?? source
+      const perpendicularDistance = this.edgeGestureAxis === "horizontal" ? Math.abs(resolvedPoint.y - pointerAnchor.y) : Math.abs(resolvedPoint.x - pointerAnchor.x)
+      if (forwardDistance * zoom >= CONNECTOR_CLICK_STUB_PX && perpendicularDistance * zoom >= turnThreshold * zoom) {
+        const firstBend = anchor
+        this.edgeCreationWaypoints.push(firstBend)
+        this.edgeGestureAxis = this.edgeGestureAxis === "horizontal" ? "vertical" : "horizontal"
+        this.edgeGestureAnchor = firstBend
+        this.edgeGesturePointerAnchor = resolvedPoint
+        this.latestPoint = this.edgeGestureAxis === "horizontal"
+          ? { x: resolvedPoint.x, y: firstBend.y }
+          : { x: firstBend.x, y: resolvedPoint.y }
+      } else {
+        this.latestPoint = this.edgeGestureAxis === "horizontal"
+          ? { x: resolvedPoint.x, y: source.y }
+          : { x: source.x, y: resolvedPoint.y }
+      }
       return
     }
 
     const lastBend = this.edgeCreationWaypoints[this.edgeCreationWaypoints.length - 1]
     const previousBend = this.edgeCreationWaypoints[this.edgeCreationWaypoints.length - 2] ?? source
+    if (clickPlacement) {
+      const trajectory = [source, ...this.edgeCreationWaypoints]
+      for (let index = 0; index < trajectory.length - 1; index += 1) {
+        const from = trajectory[index]!, to = trajectory[index + 1]!
+        const axis = segmentAxis(from, to)
+        if (!axis || axis === this.edgeGestureAxis) continue
+        const along = axis === "horizontal" ? (resolvedPoint.x - to.x) * Math.sign(to.x - from.x) : (resolvedPoint.y - to.y) * Math.sign(to.y - from.y)
+        const across = axis === "horizontal" ? Math.abs(resolvedPoint.y - from.y) : Math.abs(resolvedPoint.x - from.x)
+        if (along < 0 || across * zoom > turnThreshold * zoom) continue
+        this.edgeCreationWaypoints.splice(index)
+        this.edgeGestureAxis = axis
+        this.edgeGestureAnchor = this.edgeCreationWaypoints[index - 1] ?? to
+        this.edgeGesturePointerAnchor = resolvedPoint
+        this.latestPoint = axis === "horizontal" ? { x: resolvedPoint.x, y: from.y } : { x: from.x, y: resolvedPoint.y }
+        return
+      }
+    }
     const trajectory = [source, ...this.edgeCreationWaypoints]
-    for (let index = 0; index < trajectory.length - 1; index += 1) {
+    for (let index = 0; !clickPlacement && index < trajectory.length - 1; index += 1) {
       if (!pointNearAxisSegment(resolvedPoint, trajectory[index]!, trajectory[index + 1]!, turnThreshold)) continue
       this.edgeCreationWaypoints.splice(index)
       this.edgeGestureAnchor = trajectory[index]!
@@ -2276,16 +2330,22 @@ export class DiagramInteractionController {
     }
 
     const deltaX = resolvedPoint.x - anchor.x, deltaY = resolvedPoint.y - anchor.y
+    const pointerAnchor = this.edgeGesturePointerAnchor ?? anchor
     const changedAxis = this.edgeGestureAxis === "horizontal"
-      ? Math.abs(deltaY) * zoom >= turnThreshold && Math.abs(deltaX) * zoom >= minimumSegment
-      : Math.abs(deltaX) * zoom >= turnThreshold && Math.abs(deltaY) * zoom >= minimumSegment
-    if (!changedAxis) return
+      ? Math.abs(resolvedPoint.y - pointerAnchor.y) * zoom >= turnThreshold && Math.abs(deltaX) * zoom >= minimumSegment
+      : Math.abs(resolvedPoint.x - pointerAnchor.x) * zoom >= turnThreshold && Math.abs(deltaY) * zoom >= minimumSegment
+    if (!changedAxis) {
+      if (clickPlacement) this.latestPoint = this.edgeGestureAxis === "horizontal" ? { x: resolvedPoint.x, y: anchor.y } : { x: anchor.x, y: resolvedPoint.y }
+      return
+    }
     const bend = this.edgeGestureAxis === "horizontal" ? { x: resolvedPoint.x, y: anchor.y } : { x: anchor.x, y: resolvedPoint.y }
     const previous = this.edgeCreationWaypoints[this.edgeCreationWaypoints.length - 1] ?? source
     if (Math.hypot(bend.x - previous.x, bend.y - previous.y) * zoom < minimumSegment) return
     this.edgeCreationWaypoints.push(bend)
     this.edgeGestureAnchor = bend
     this.edgeGestureAxis = this.edgeGestureAxis === "horizontal" ? "vertical" : "horizontal"
+    this.edgeGesturePointerAnchor = resolvedPoint
+    if (clickPlacement) this.latestPoint = this.edgeGestureAxis === "horizontal" ? { x: resolvedPoint.x, y: bend.y } : { x: bend.x, y: resolvedPoint.y }
   }
 
   private commitEdgeCreation(preview: DiagramEdgeCreationPreview): number {
@@ -2796,6 +2856,7 @@ export class DiagramInteractionController {
     this.edgeCreationWaypoints = []
     this.edgeGestureAxis = null
     this.edgeGestureAnchor = null
+    this.edgeGesturePointerAnchor = null
     this.edgeCreationGestureMoved = false
     this.edgeCreationJunctions.clear()
     this.edgeCreationJunctionIds.clear()

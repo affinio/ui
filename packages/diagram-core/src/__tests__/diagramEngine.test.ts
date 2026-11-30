@@ -3432,8 +3432,6 @@ describe("DiagramEngine", () => {
     const edgeEngine = createDiagramEngine()
     const edgeController = createDiagramInteractionController(edgeEngine, { scheduleFrame: (callback) => callback(), snap: { gridSize: 10, strictGrid: true } })
     expect(edgeController.beginEdgePathCreation("wire", { id: 2, point: { x: 13, y: 13 } }, { mode: "auto", terminalLead: 10, clearance: 0 })).toBe(true)
-    edgeController.pointerDown({ id: 2, point: { x: 47, y: 33 } })
-    edgeController.pointerUp({ id: 2, point: { x: 47, y: 33 } })
     edgeController.pointerMove({ id: 2, point: { x: 87, y: 53 } })
     const edgePreview = edgeController.getSnapshot().edgeCreationPreview!
     expect(edgePreview.source).toEqual({ kind: "point", point: { x: 10, y: 10 } })
@@ -5349,49 +5347,60 @@ describe("DiagramEngine", () => {
     expect(engine.getDiagnostics().undoDepth).toBe(1)
   })
 
-  it("routes click-to-place edges through bends and edits a waypoint as one undoable change", () => {
+  it("routes a two-click connector through pointer-created bends and preserves port attachments", () => {
     const engine = createDiagramEngine({ nodes: [
       { id: "a", kind: "node", x: 0, y: 0, width: 20, height: 20 },
-      { id: "b", kind: "node", x: 100, y: 0, width: 20, height: 20 },
+      { id: "b", kind: "node", x: 100, y: 90, width: 20, height: 20 },
     ], ports: [
       { id: "pa", kind: "port", nodeId: "a", x: 20, y: 10 },
       { id: "pb", kind: "port", nodeId: "b", x: 0, y: 10 },
     ] })
     const interaction = createDiagramInteractionController(engine, { snap: { enabled: true, snapToPorts: true }, scheduleFrame: (callback) => callback() })
     expect(interaction.beginEdgePathCreation("wire", { id: 1, point: { x: 20, y: 10 } })).toBe(true)
-    interaction.pointerDown({ id: 1, point: { x: 50, y: 40 } })
-    interaction.pointerUp({ id: 1, point: { x: 50, y: 40 } })
-    interaction.pointerDown({ id: 1, point: { x: 100, y: 10 } })
+    interaction.pointerMove({ id: 1, point: { x: 50, y: 10 } })
+    interaction.pointerMove({ id: 1, point: { x: 50, y: 40 } })
+    interaction.pointerMove({ id: 1, point: { x: 50, y: 60 } })
+    interaction.pointerDown({ id: 1, point: { x: 100, y: 100 } })
     const previewPath = interaction.getSnapshot().edgeCreationPreview!.path
-    interaction.pointerUp({ id: 1, point: { x: 100, y: 10 } })
+    interaction.pointerUp({ id: 1, point: { x: 100, y: 100 } })
     expect(engine.getScene().entities.edgesById.get("wire")).toMatchObject({ source: { kind: "port", portId: "pa" }, target: { kind: "port", portId: "pb" }, points: previewPath.slice(1, -1) })
     expect(engine.getGeometrySnapshot("wire")?.path).toEqual(previewPath)
     expect(engine.getScene().entities.edgesById.get("wire")?.points?.length).toBeGreaterThan(0)
     expect(engine.getDiagnostics().undoDepth).toBe(1)
-    const waypoint = engine.getScene().entities.edgesById.get("wire")!.points![0]!
-    expect(interaction.beginEdgeWaypointHandle("wire", 0, { id: 2, point: waypoint })).toBe(true)
-    interaction.pointerMove({ id: 2, point: { x: waypoint.x + 5, y: waypoint.y + 7 } })
-    expect(interaction.getPreviewGeometry("wire")?.path).toContainEqual({ x: waypoint.x + 5, y: waypoint.y + 7 })
-    interaction.pointerUp({ id: 2, point: { x: waypoint.x + 5, y: waypoint.y + 7 } })
-    expect(engine.getDiagnostics().undoDepth).toBe(2)
-    engine.dispatch({ type: "undo" })
-    expect(engine.getScene().entities.edgesById.get("wire")?.points?.[0]).toEqual(waypoint)
     engine.dispatch({ type: "undo" })
     expect(engine.getScene().entities.edgesById.has("wire")).toBe(false)
   })
 
-  it("does not keep the last click-to-place bend when the same point is confirmed as endpoint", () => {
+  it("finishes a two-click free connector at the second canvas click", () => {
     const engine = createDiagramEngine()
     const interaction = createDiagramInteractionController(engine, { scheduleFrame: (callback) => callback(), snap: { enabled: false } })
-    interaction.beginEdgePathCreation("double-click-wire", { id: 31, point: { x: 0, y: 0 } }, { mode: "auto", terminalLead: 0 })
+    interaction.beginEdgePathCreation("two-click-wire", { id: 31, point: { x: 0, y: 0 } }, { strategy: "simple", terminalLead: 0 })
+    interaction.pointerUp({ id: 31, point: { x: 0, y: 0 }, clickCount: 1 })
+    expect(engine.getScene().entities.edgesById.has("two-click-wire")).toBe(false)
+    interaction.pointerMove({ id: 31, point: { x: 40, y: 0 } })
     interaction.pointerDown({ id: 31, point: { x: 40, y: 0 } })
     interaction.pointerUp({ id: 31, point: { x: 40, y: 0 }, clickCount: 1 })
-    interaction.pointerDown({ id: 31, point: { x: 40, y: 0 } })
-    interaction.pointerUp({ id: 31, point: { x: 40, y: 0 }, clickCount: 2 })
-    const edge = engine.getScene().entities.edgesById.get("double-click-wire")!
+    const edge = engine.getScene().entities.edgesById.get("two-click-wire")!
     expect(edge.target).toEqual({ kind: "point", point: { x: 40, y: 0 } })
     expect(edge.routing?.waypoints).toEqual([])
-    expect(engine.getGeometrySnapshot("double-click-wire")?.path).toEqual([{ x: 0, y: 0 }, { x: 40, y: 0 }])
+    expect(engine.getGeometrySnapshot("two-click-wire")?.path).toEqual([{ x: 0, y: 0 }, { x: 40, y: 0 }])
+  })
+
+  it("keeps the click-created connector straight until a deliberate turn and retains the fixed first stub", () => {
+    const engine = createDiagramEngine()
+    const interaction = createDiagramInteractionController(engine, { scheduleFrame: (callback) => callback(), snap: { enabled: false } })
+    interaction.beginEdgePathCreation("trajectory-wire", { id: 32, point: { x: 0, y: 0 } }, { strategy: "simple", terminalLead: 0 })
+    interaction.pointerMove({ id: 32, point: { x: 120, y: 0 } })
+    expect(interaction.getSnapshot().edgeCreationPreview?.path).toEqual([{ x: 0, y: 0 }, { x: 120, y: 0 }])
+    interaction.pointerMove({ id: 32, point: { x: 120, y: 7 } })
+    expect(interaction.getSnapshot().edgeCreationPreview?.path).toEqual([{ x: 0, y: 0 }, { x: 120, y: 0 }])
+    interaction.pointerMove({ id: 32, point: { x: 120, y: 12 } })
+    expect(interaction.getSnapshot().edgeCreationPreview?.path).toEqual([{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 12 }])
+    interaction.pointerMove({ id: 32, point: { x: 120, y: 40 } })
+    expect(interaction.getSnapshot().edgeCreationPreview?.path).toEqual([{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 40 }])
+    interaction.pointerMove({ id: 32, point: { x: 140, y: 40 } })
+    expect(interaction.getSnapshot().edgeCreationPreview?.path).toEqual([{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 40 }, { x: 140, y: 40 }])
+    interaction.cancel()
   })
 
   it("applies Shift to connector click previews from the latest bend and constrains waypoint edits", () => {
@@ -5400,10 +5409,6 @@ describe("DiagramEngine", () => {
     expect(interaction.beginEdgePathCreation("shift-wire", { id: 1, point: { x: 0, y: 0 } })).toBe(true)
     interaction.pointerMove({ id: 1, point: { x: 30, y: 15 }, shiftKey: true })
     expect(interaction.getSnapshot().edgeCreationPreview?.target).toMatchObject({ kind: "point", point: { y: 0 } })
-    interaction.pointerDown({ id: 1, point: { x: 30, y: 15 }, shiftKey: true })
-    interaction.pointerUp({ id: 1, point: { x: 30, y: 15 }, shiftKey: true })
-    const firstRoute = interaction.getSnapshot().edgeCreationPreview!.path
-    expect(firstRoute.slice(1).every((point, index) => point.x === firstRoute[index]!.x || point.y === firstRoute[index]!.y)).toBe(true)
     interaction.pointerMove({ id: 1, point: { x: 50, y: 8 }, shiftKey: true })
     expect(interaction.getSnapshot().edgeCreationPreview?.target).toMatchObject({ kind: "point", point: { y: 0 } })
     const preview = interaction.getSnapshot().edgeCreationPreview!

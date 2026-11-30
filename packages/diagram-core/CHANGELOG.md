@@ -1,5 +1,12 @@
 # @affino/diagram-core
 
+## 0.42.0
+
+### Minor Changes
+
+- Completed two-click connector creation with a zoom-aware 30 CSS-pixel initial leg and 8 CSS-pixel turn tolerance; deliberate pointer turns retain right-angle geometry, Shift holds the current axis, and backtracking removes the last turn without reinterpreting the previous cursor offset.
+- Kept free connector preview geometry stable through pointer movement and second-click commit.
+
 ## 0.41.0
 
 ### Minor Changes

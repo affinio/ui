@@ -1,5 +1,12 @@
 # @affino/diagram-vue
 
+## 0.40.0
+
+### Minor Changes
+
+- Updated the workspace dependency to `@affino/diagram-core` 0.42.0.
+- Do not capture the pointer when starting persistent click-created connectors, so releasing the first click leaves the route preview active until the next click.
+
 ## 0.39.0
 
 ### Minor Changes

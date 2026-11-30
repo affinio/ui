@@ -259,7 +259,7 @@ function startGeometryMode(mode: typeof geometryMode.value): void {
 
 function handleStagePointerDown(event: PointerEvent): void {
   if (pointer.state.value.tool === "connect-edge" && !pointer.state.value.edgeCreationPreview) {
-    pointer.beginEdgeCreation(`connector-${nextGeometryId++}`, event, { strategy: "simple" })
+    pointer.beginEdgePathCreation(`connector-${nextGeometryId++}`, event, { strategy: "simple" })
     return
   }
   if (pointer.state.value.tool === "draw-bezier") {

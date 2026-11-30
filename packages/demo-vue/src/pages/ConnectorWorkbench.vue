@@ -160,7 +160,7 @@ function updateSelectedPortDirection(event: Event): void {
 function onPointerdown(event: PointerEvent): void {
   if (pointer.state.value.tool === "connect-edge" && !pointer.state.value.edgeCreationPreview) {
     activeCreationId = `workbench-edge-${nextId++}`
-    pointer.beginEdgeCreation(activeCreationId, event, { strategy: "simple", terminalLead: 0 })
+    pointer.beginEdgePathCreation(activeCreationId, event, { strategy: "simple", terminalLead: 0 })
     return
   }
   pointer.getSvgPointerProps().onPointerdown(event)
@@ -226,7 +226,7 @@ function onPointerup(event: PointerEvent): void {
       lastCommittedPoints.value = route.map((point) => ({ ...point }))
       lastPreviewEqualsCommit.value = sameRoute(lastPreviewPoints.value, route)
     }
-    activeCreationId = null
+    if (!creating || route || !pointer.interaction.getSnapshot().edgeCreationPreview) activeCreationId = null
     activeEditEdgeId = null
   })
 }
