@@ -1114,6 +1114,44 @@ describe("diagram-vue", () => {
     vi.unstubAllGlobals()
   })
 
+  it("omits port approach segment handles and keeps interior handles draggable", () => {
+    const callbacks: Array<FrameRequestCallback> = []
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { callbacks.push(callback); return callbacks.length })
+    const diagram = useDiagramEngine({
+      nodes: [
+        { id: "source-host", kind: "node", x: 0, y: 0, width: 20, height: 20, portIds: ["source-port"] },
+        { id: "target-host", kind: "node", x: 200, y: 0, width: 20, height: 20, portIds: ["target-port"] },
+      ],
+      ports: [
+        { id: "source-port", kind: "port", nodeId: "source-host", x: 20, y: 10 },
+        { id: "target-port", kind: "port", nodeId: "target-host", x: 0, y: 10 },
+      ],
+      edges: [{ id: "attached-wire", kind: "edge", source: { kind: "port", portId: "source-port" }, target: { kind: "port", portId: "target-port" }, points: [{ x: 60, y: 10 }, { x: 60, y: 80 }, { x: 140, y: 80 }, { x: 140, y: 10 }] }],
+      viewport: { x: 0, y: 0, width: 240, height: 120, zoom: 1 },
+    })
+    diagram.dispatch({ type: "setSelection", selection: { ids: ["attached-wire"], primaryId: "attached-wire" } })
+    const visible = useDiagramVisibleEntities(diagram)
+    const handles = visible.projection.value.activeHandles.filter((handle) => handle.kind === "edge-segment")
+    expect(handles.map((handle) => handle.segmentIndex)).toEqual([1, 2, 3])
+    const pointer = useDiagramPointerController(diagram, { snap: { enabled: false }, toWorldPoint: (event) => ({ x: event.clientX, y: event.clientY }) })
+    const event = (x: number, y: number) => ({ pointerId: 12, clientX: x, clientY: y, shiftKey: false } as PointerEvent)
+    expect(pointer.beginEdgeSegmentHandle("attached-wire", 0, event(40, 10))).toBe(false)
+    expect(pointer.beginEdgeSegmentHandle("attached-wire", 4, event(180, 10))).toBe(false)
+    const interior = handles.find((handle) => handle.segmentIndex === 1)!
+    expect(pointer.beginEdgeSegmentHandle("attached-wire", interior.segmentIndex!, event(60, 45))).toBe(true)
+    pointer.getSvgPointerProps().onPointermove(event(80, 45))
+    callbacks.shift()?.(0)
+    const preview = pointer.state.value.edgeSegmentPreview!
+    expect(preview.points).toEqual([{ x: 80, y: 10 }, { x: 80, y: 80 }, { x: 140, y: 80 }, { x: 140, y: 10 }])
+    pointer.getSvgPointerProps().onPointerup(event(80, 45))
+    expect(diagram.scene.value.entities.edgesById.get("attached-wire")?.points).toEqual(preview.points)
+    expect(diagram.engine.getGeometrySnapshot("attached-wire")?.path).toEqual(preview.path)
+    pointer.dispose()
+    visible.dispose()
+    diagram.dispose()
+    vi.unstubAllGlobals()
+  })
+
   it("renders rounded rectangle geometry reactively and edits a table title separately from cells", async () => {
     const controller = useDiagramEngine({
       shapes: [{ id: "rounded", kind: "shape", shape: "rect", x: 0, y: 0, width: 60, height: 30, cornerRadius: 8 }],
