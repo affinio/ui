@@ -3138,6 +3138,11 @@ describe("DiagramEngine", () => {
     expect(engine.getScene().selection).toEqual({ ids: ["n2", "p1"], primaryId: "p1" })
     expect(controller.getSnapshot().tool).toBe("select")
     controller.pointerUp({ id: 2, point: { x: 100, y: 30 }, shiftKey: true })
+
+    controller.pointerDown({ id: 3, point: { x: 100, y: 30 }, shiftKey: true })
+    expect(engine.getScene().selection).toEqual({ ids: ["n2"], primaryId: "n2" })
+    expect(controller.getSnapshot().tool).toBe("select")
+    controller.pointerUp({ id: 3, point: { x: 100, y: 30 }, shiftKey: true })
     expect(engine.getScene().entities.nodesById.get("n1")).toMatchObject({ x: 0, y: 0 })
   })
 
