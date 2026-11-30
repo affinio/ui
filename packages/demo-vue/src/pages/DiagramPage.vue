@@ -31,6 +31,8 @@ let nextGeometryId = 1
 let trimStrokePointerId: number | null = null
 let trimStrokeDocumentRevision: number | null = null
 let trimStrokeTargetIds: string[] = []
+type DirectHandleDrag = { kind: "origin"; id: string; pointerId: number; point: DiagramPoint } | { kind: "corner-radius"; id: string; pointerId: number; radius: number }
+const directHandleDrag = ref<DirectHandleDrag | null>(null)
 
 const GRID_COLUMNS = 40
 const GENERATED_NODE_COUNT = 1000
@@ -147,6 +149,30 @@ const selectedLabel = computed(() => {
 const selectedPort = computed(() => {
   const id = selection.selection.value.primaryId
   return id ? diagram.scene.value.entities.portsById.get(id) ?? null : null
+})
+const directHandleTarget = computed(() => {
+  const ids = selection.selection.value.ids
+  if (ids.length !== 1) return null
+  const id = ids[0]!
+  const shape = diagram.scene.value.entities.shapesById.get(id)
+  const node = diagram.scene.value.entities.nodesById.get(id)
+  if (shape && shape.shape === "rect" && shape.width > 0 && shape.height > 0) return { id, kind: "shape" as const, x: shape.x, y: shape.y, width: shape.width, height: shape.height, cornerRadius: shape.cornerRadius ?? 0 }
+  if (node && node.width > 0 && node.height > 0) return { id, kind: "node" as const, x: node.x, y: node.y, width: node.width, height: node.height, cornerRadius: 0 }
+  return null
+})
+const transformOriginPoint = computed(() => {
+  const target = directHandleTarget.value
+  if (!target) return null
+  return directHandleDrag.value?.kind === "origin" && directHandleDrag.value.id === target.id
+    ? directHandleDrag.value.point
+    : diagram.engine.resolveWorldTransformOrigin(target.id)
+})
+const cornerRadiusPreview = computed(() => directHandleDrag.value?.kind === "corner-radius" ? directHandleDrag.value.radius : null)
+const cornerRadiusHandlePoint = computed(() => {
+  const target = directHandleTarget.value
+  if (!target || target.kind !== "shape") return null
+  const radius = cornerRadiusPreview.value ?? target.cornerRadius
+  return diagram.engine.localToWorld(target.id, { x: radius, y: radius })
 })
 const revision = computed(() => diagram.scene.value.revision)
 const visibleCount = computed(() => visible.projection.value.ids.length)
@@ -304,6 +330,12 @@ function handleStagePointerDown(event: PointerEvent): void {
 }
 
 function handleStagePointerMove(event: PointerEvent): void {
+  const directDrag = directHandleDrag.value
+  if (directDrag) {
+    if (event.pointerId !== directDrag.pointerId) return
+    updateDirectHandle(toWorldPoint(event))
+    return
+  }
   if (trimStrokeActive.value) {
     if (event.pointerId !== trimStrokePointerId) return
     const point = toWorldPoint(event)
@@ -332,14 +364,27 @@ function distanceToPath(point: DiagramPoint, path: ReadonlyArray<DiagramPoint>):
 }
 
 function handleStagePointerUp(event: PointerEvent): void {
-  if (trimStrokeActive.value && event.pointerId === trimStrokePointerId) {
+  const directDrag = directHandleDrag.value
+  if (directDrag && event.pointerId === directDrag.pointerId) {
+    updateDirectHandle(toWorldPoint(event))
+    const completed = directHandleDrag.value
+    directHandleDrag.value = null
+    if (completed?.kind === "origin") {
+      const target = directHandleTarget.value
+      const local = diagram.engine.worldToLocal(completed.id, completed.point)
+      if (target && local) diagram.dispatch({ type: "setTransformOrigin", id: completed.id, transformOrigin: { mode: "relative", x: local.x / target.width, y: local.y / target.height }, preserveWorldGeometry: true })
+    } else if (completed?.kind === "corner-radius") {
+      diagram.dispatch({ type: "updateShape", id: completed.id, cornerRadius: completed.radius })
+    }
+  } else if (trimStrokeActive.value && event.pointerId === trimStrokePointerId) {
     appendTrimStrokePoint(toWorldPoint(event))
     applyTrimStroke()
   } else if (!geometryMode.value) corePointerProps.onPointerup(event)
 }
 
 function handleStagePointerCancel(): void {
-  if (trimStrokeActive.value) { clearTrimStroke(); geometryMessage.value = "Trim stroke cancelled." }
+  if (directHandleDrag.value) directHandleDrag.value = null
+  else if (trimStrokeActive.value) { clearTrimStroke(); geometryMessage.value = "Trim stroke cancelled." }
   else if (geometryMode.value) { startGeometryMode(null); geometryMessage.value = "Operation cancelled." }
   else corePointerProps.onPointercancel()
 }
@@ -476,6 +521,31 @@ function toWorldPoint(event: PointerEvent): DiagramPoint {
     x: current.x + (event.clientX - rect.left) / current.zoom,
     y: current.y + (event.clientY - rect.top) / current.zoom,
   }
+}
+
+function beginDirectHandle(kind: DirectHandleDrag["kind"], id: string, event: PointerEvent): void {
+  const target = directHandleTarget.value
+  if (!target || target.id !== id || geometryMode.value || pointer.state.value.tool !== "select") return
+  event.preventDefault()
+  const point = toWorldPoint(event)
+  directHandleDrag.value = kind === "origin"
+    ? { kind, id, pointerId: event.pointerId, point }
+    : { kind, id, pointerId: event.pointerId, radius: target.cornerRadius }
+  ;(event.currentTarget as Element).setPointerCapture?.(event.pointerId)
+}
+
+function updateDirectHandle(point: DiagramPoint): void {
+  const drag = directHandleDrag.value
+  if (!drag) return
+  if (drag.kind === "origin") {
+    directHandleDrag.value = { ...drag, point }
+    return
+  }
+  const target = directHandleTarget.value
+  const local = diagram.engine.worldToLocal(drag.id, point)
+  if (!target || !local) return
+  const radius = Math.max(0, Math.min(Math.min(target.width, target.height) / 2, local.x, local.y))
+  directHandleDrag.value = { ...drag, radius }
 }
 
 function resizePreviewFor(id: string) {
@@ -627,7 +697,9 @@ function rotateSelected(delta: number): void {
   const entries = selection.selection.value.ids.map((id) => {
     const current = entityRotation(id)
     const exists = diagram.scene.value.entities.nodesById.has(id) || diagram.scene.value.entities.shapesById.has(id) || diagram.scene.value.entities.textsById.has(id)
-    return exists ? { id, rotation: current + delta } : null
+    const normalized = ((current % 360) + 360) % 360
+    const rotation = delta > 0 ? (Math.floor(normalized / 90) + 1) * 90 : (Math.ceil(normalized / 90) - 1) * 90
+    return exists ? { id, rotation } : null
   }).filter((entry): entry is { id: string; rotation: number } => entry !== null)
   if (entries.length) {
     diagram.dispatch({ type: "rotateEntities", entries })
@@ -859,7 +931,8 @@ function clamp(value: number, min: number, max: number): number {
         <button class="wide" type="button" @click="snapSelectedToGrid">Snap grid</button>
         <button class="wide" type="button" @click="resizeSelected">Resize</button>
         <button class="wide" type="button" @click="resetSelectedConnectorRoute">Reset connector route</button>
-        <button class="wide" type="button" @click="rotateSelected(15)">Rotate 15</button>
+        <button class="wide" type="button" @click="rotateSelected(90)">Rotate 90° clockwise</button>
+        <button class="wide" type="button" @click="rotateSelected(-90)">Rotate 90° counterclockwise</button>
         <button class="wide" type="button" @click="alignSelected('left')">Align left</button>
         <button class="wide" type="button" @click="alignSelected('top')">Align top</button>
         <button class="wide" type="button" title="Move selected entities to the front of the render order" @click="bringSelectedForward">Bring to front</button>
@@ -911,7 +984,7 @@ function clamp(value: number, min: number, max: number): number {
           <template v-for="entity in renderEntities" :key="entity.id">
             <path v-if="entity.kind === 'shape' && shapePreviewContours(entity).length" class="diagram-operation-path" :class="{ selected: entity.selected, 'is-filled': shapePreviewContours(entity).some((contour) => contour.closed) }" :d="pathData(shapePreviewContours(entity))" fill-rule="evenodd" />
             <polyline v-else-if="entity.kind === 'shape' && entity.geometry.path" class="diagram-bus diagram-path-line" :points="entity.geometry.path.map((point) => `${point.x},${point.y}`).join(' ')" :transform="entityTransform(entity)" />
-            <rect v-else-if="entity.kind === 'shape'" class="diagram-bus" v-bind="rectPreviewProps(entity)" :transform="entityTransform(entity)" />
+            <rect v-else-if="entity.kind === 'shape'" class="diagram-bus" v-bind="rectPreviewProps(entity)" :rx="entity.id === directHandleTarget?.id ? (cornerRadiusPreview ?? diagram.scene.value.entities.shapesById.get(entity.id)?.cornerRadius ?? 0) : (diagram.scene.value.entities.shapesById.get(entity.id)?.cornerRadius ?? 0)" :ry="entity.id === directHandleTarget?.id ? (cornerRadiusPreview ?? diagram.scene.value.entities.shapesById.get(entity.id)?.cornerRadius ?? 0) : (diagram.scene.value.entities.shapesById.get(entity.id)?.cornerRadius ?? 0)" :transform="entityTransform(entity)" />
             <polyline v-else-if="entity.kind === 'edge'" class="diagram-edge" :class="{ selected: entity.selected }" v-bind="edgePreviewProps(entity)" />
             <rect v-else-if="entity.kind === 'node'" class="diagram-node" :class="{ selected: entity.selected }" v-bind="rectPreviewProps(entity)" :transform="entityTransform(entity)" />
             <circle v-else-if="entity.kind === 'port'" class="diagram-port" v-bind="portPreviewProps(entity)" />
@@ -937,6 +1010,10 @@ function clamp(value: number, min: number, max: number): number {
           <template v-if="showSelectionOverlays">
             <rect v-for="anchor in visible.projection.value.overlayAnchors" :key="anchor.id" class="diagram-anchor" :x="anchor.rect.x" :y="anchor.rect.y" :width="anchor.rect.width" :height="anchor.rect.height" />
             <circle v-for="handle in visible.projection.value.activeHandles.filter((entry) => !entry.bezierHandle)" :key="handle.id" class="diagram-handle" :cx="handle.point.x" :cy="handle.point.y" r="5" @pointerdown.stop.prevent="beginResizeHandle(handle.id, handle.ownerId, $event)" />
+            <g v-if="directHandleTarget && transformOriginPoint" class="diagram-direct-handles">
+              <circle class="diagram-origin-handle" data-testid="transform-origin-handle" aria-label="Move transform origin" :cx="transformOriginPoint.x" :cy="transformOriginPoint.y" r="7" @pointerdown.stop="beginDirectHandle('origin', directHandleTarget.id, $event)" />
+            </g>
+            <circle v-if="cornerRadiusHandlePoint" class="diagram-corner-radius-handle" data-testid="corner-radius-handle" aria-label="Adjust corner radius" :cx="cornerRadiusHandlePoint.x" :cy="cornerRadiusHandlePoint.y" r="6" @pointerdown.stop="beginDirectHandle('corner-radius', directHandleTarget!.id, $event)" />
           </template>
           <rect v-if="marqueeRect" class="diagram-marquee" :x="marqueeRect.x" :y="marqueeRect.y" :width="marqueeRect.width" :height="marqueeRect.height" />
         </svg>
@@ -1283,6 +1360,17 @@ button.active {
   cursor: nwse-resize;
   pointer-events: all;
 }
+
+.diagram-origin-handle,
+.diagram-corner-radius-handle {
+  fill: #e58b2a;
+  stroke: #fffaf3;
+  stroke-width: 2;
+  cursor: move;
+  pointer-events: all;
+}
+
+.diagram-corner-radius-handle { fill: #7652b5; cursor: nwse-resize; }
 
 .diagram-marquee {
   fill: rgba(13, 127, 104, 0.12);

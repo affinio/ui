@@ -1,5 +1,11 @@
 # demo-vue
 
+## 0.0.9
+
+### Patch Changes
+
+- Added draggable transform-origin and rectangle corner-radius handles to the diagram editor, and changed rotation controls to snap in 90-degree steps.
+
 ## 0.0.8
 
 ### Patch Changes
