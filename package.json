@@ -45,7 +45,7 @@
     "bench:components:ci": "pnpm --filter @affino/treeview-core bench:assert && pnpm --filter @affino/dialog-core bench && BENCH_DIAGRAM_ENTITY_COUNTS=1000,5000,10000 node --expose-gc ./scripts/bench-diagram-core.mjs",
     "quality:components:esm": "node ./scripts/check-components-esm-specifiers.mjs",
     "quality:max": "node ./scripts/quality-max-pipeline.mjs",
-    "test:diagram:browser": "node ./scripts/smoke-diagram-connectors.mjs && node ./scripts/accept-diagram-table.mjs && node ./scripts/smoke-diagram-drag-preview.mjs && node ./scripts/accept-diagram-presentation.mjs",
+    "test:diagram:browser": "node ./scripts/run-diagram-browser-matrix.mjs",
     "test:dockview:browser": "node ./scripts/accept-dockview-split.mjs",
     "test:diagram:presentation": "node ./scripts/accept-diagram-presentation.mjs",
     "test:diagram:rulers": "node ./scripts/accept-diagram-rulers.mjs",
