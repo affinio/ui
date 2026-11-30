@@ -3123,6 +3123,24 @@ describe("DiagramEngine", () => {
     expect(engine.getScene().selection.ids).toEqual(["n1"])
   })
 
+  it("selects a port directly without starting a host drag and supports Shift multi-selection", () => {
+    const engine = createDiagramEngine(scene)
+    const controller = createDiagramInteractionController(engine, { scheduleFrame: (callback) => callback(), portSelectionBehavior: "port", snap: { enabled: false } })
+    controller.pointerDown({ id: 1, point: { x: 100, y: 30 } })
+    expect(engine.getScene().selection).toEqual({ ids: ["p1"], primaryId: "p1" })
+    expect(controller.getSnapshot().tool).toBe("select")
+    controller.pointerMove({ id: 1, point: { x: 115, y: 40 } })
+    controller.pointerUp({ id: 1, point: { x: 115, y: 40 } })
+    expect(engine.getScene().entities.nodesById.get("n1")).toMatchObject({ x: 0, y: 0 })
+
+    engine.dispatch({ type: "setSelection", selection: { ids: ["n2"], primaryId: "n2" } })
+    controller.pointerDown({ id: 2, point: { x: 100, y: 30 }, shiftKey: true })
+    expect(engine.getScene().selection).toEqual({ ids: ["n2", "p1"], primaryId: "p1" })
+    expect(controller.getSnapshot().tool).toBe("select")
+    controller.pointerUp({ id: 2, point: { x: 100, y: 30 }, shiftKey: true })
+    expect(engine.getScene().entities.nodesById.get("n1")).toMatchObject({ x: 0, y: 0 })
+  })
+
   it("does not snap or commit selection clicks or sub-threshold movement", () => {
     const engine = createDiagramEngine({
       nodes: [{ id: "n", kind: "node", x: 14, y: 14, width: 20, height: 20, portIds: [] }],

@@ -31,6 +31,17 @@ describe("diagram-vue", () => {
     expect([DiagramRuler, DiagramGuidePreview, DiagramGuidesOverlay, DiagramCursorIndicator, DiagramSelectionExtent].every((component) => typeof component.setup === "function")).toBe(true)
   })
 
+  it("forwards the opt-in port selection behavior to Core", () => {
+    const controller = useDiagramEngine(scene)
+    const pointer = useDiagramPointerController(controller, { portSelectionBehavior: "port" })
+    const event = Object.assign(new Event("pointerdown", { bubbles: true, cancelable: true }), { pointerId: 1, clientX: 100, clientY: 30, button: 0, shiftKey: false, altKey: false, detail: 1 }) as PointerEvent
+    pointer.getSvgPointerProps().onPointerdown(event)
+    expect(controller.scene.value.selection).toEqual({ ids: ["p1"], primaryId: "p1" })
+    expect(pointer.interaction.getSnapshot().tool).toBe("select")
+    pointer.dispose()
+    controller.dispose()
+  })
+
   it("labels every adaptive ruler tick on request and keeps the default sparse labels", async () => {
     const viewports = [
       { width: 320, zoom: 1 },

@@ -1,5 +1,11 @@
 # demo-vue
 
+## 0.0.8
+
+### Patch Changes
+
+- Enabled direct port selection in the diagram editor and display the selected port's host, direction, anchor, and metadata in the inspector.
+
 ## 0.0.7
 
 ### Patch Changes

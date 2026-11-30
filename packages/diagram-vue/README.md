@@ -314,6 +314,8 @@ Preview geometry remains transient until pointerup. Start endpoint gestures with
 
 `useDiagramPointerController()` accepts `snap` options for grid spacing, port snapping, alignment, equal spacing, and screen pixel tolerance. Its `state.value.snapGuides` contains world-space line segments for currently active alignment and equal-spacing matches and clears when the gesture ends.
 
+Set `portSelectionBehavior: "port"` in `useDiagramPointerController()` to select a port by its own ID when clicked in select mode. The default, `"host"`, selects the port's host and preserves host dragging. Shift-click adds or toggles a directly selected port without starting a drag.
+
 During selection drags, holding Shift constrains movement to the dominant axis from the gesture origin. During edge endpoint drags, Shift projects the edge vector from its stationary endpoint to a latched cardinal angle. During resize gestures it preserves the original aspect ratio; Alt/Option selects center-based resizing. The Vue pointer adapter forwards `shiftKey` and `altKey` to Core on pointer events, so pressing or releasing either modifier updates the active preview.
 
 The pointer snapshot exposes `editingLocked`, which reacts to Core's `engine.setEditingLocked(boolean)`. Locking cancels transient previews and prevents pointer interactions from committing; Core still allows authoritative `transact()` scene replacement while locked. Path projections preserve cubic Bézier control points and `getSvgEntityProps()` returns native SVG `C` path commands without display-time flattening.

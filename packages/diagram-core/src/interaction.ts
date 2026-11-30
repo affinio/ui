@@ -16,6 +16,7 @@ type EdgeSegmentDrag = Readonly<{ id: DiagramId; segmentIndex: number; firstSegm
 export type DiagramInteractionOptions = Readonly<{
   scheduleFrame?: ScheduleFrame
   marqueeMode?: DiagramMarqueeMode
+  portSelectionBehavior?: "host" | "port"
   snap?: DiagramInteractionSnapOptions
   viewportConstraints?: DiagramViewportConstraints
 }>
@@ -111,6 +112,7 @@ export class DiagramInteractionController {
   private gestureHistoryId = 0
   private readonly scheduleFrame: ScheduleFrame
   private readonly marqueeMode: DiagramMarqueeMode
+  private readonly portSelectionBehavior: "host" | "port"
   private readonly snapOptions: DiagramInteractionSnapOptions
   private readonly viewportConstraints: DiagramViewportConstraints | undefined
   private readonly editingLockSubscription: { unsubscribe: () => void }
@@ -118,6 +120,7 @@ export class DiagramInteractionController {
   constructor(private readonly engine: DiagramEngine, options: DiagramInteractionOptions = {}) {
     this.scheduleFrame = options.scheduleFrame ?? defaultScheduleFrame
     this.marqueeMode = options.marqueeMode ?? "contain"
+    this.portSelectionBehavior = options.portSelectionBehavior ?? "host"
     this.snapOptions = options.snap ?? {}
     this.viewportConstraints = options.viewportConstraints
     this.editingLockSubscription = this.engine.subscribeEditingLock((locked) => { if (locked) this.cancel() })
@@ -194,15 +197,18 @@ export class DiagramInteractionController {
       const hit = this.engine.hitTest(event.point, { radius: 2 })
       if (hit) {
         let targetId = hit.id
+        const selectPort = hit.kind === "port" && this.portSelectionBehavior === "port"
         if (hit.kind === "port") {
-          const port = this.engine.getScene().entities.portsById.get(hit.id)
-          targetId = port ? diagramPortHostId(port) : ""
-          if (!targetId || !this.engine.canMove([targetId])) {
-            this.tool = "select"
-            return
+          if (!selectPort) {
+            const port = this.engine.getScene().entities.portsById.get(hit.id)
+            targetId = port ? diagramPortHostId(port) : ""
+            if (!targetId || !this.engine.canMove([targetId])) {
+              this.tool = "select"
+              return
+            }
           }
         }
-        const ownerGroup = [...this.engine.getScene().entities.groupsById.values()].find((group) => group.childIds.includes(targetId))
+        const ownerGroup = selectPort ? undefined : [...this.engine.getScene().entities.groupsById.values()].find((group) => group.childIds.includes(targetId))
         if (ownerGroup) targetId = ownerGroup.id
         const selection = this.engine.getScene().selection
         if (event.shiftKey) {
@@ -211,7 +217,7 @@ export class DiagramInteractionController {
           this.engine.dispatch({ type: "setSelection", selection: { ids: [targetId], primaryId: targetId } })
         }
         const nextSelection = this.engine.getScene().selection
-        this.dragSelectionIds = Object.freeze(nextSelection.ids.filter((id) => {
+        this.dragSelectionIds = Object.freeze(selectPort ? [] : nextSelection.ids.filter((id) => {
           const geometry = this.engine.getGeometrySnapshot(id)
           return geometry && geometry.kind !== "port" && this.engine.canMove([id])
         }))

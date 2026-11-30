@@ -1,5 +1,11 @@
 # @affino/diagram-core
 
+## 0.43.0
+
+### Minor Changes
+
+- Added `portSelectionBehavior: "host" | "port"` to interaction options. The default keeps selecting and dragging the port's host; opt-in port selection selects the port ID and never starts a host drag. Shift-click continues to add or toggle the port in the selection.
+
 ## 0.42.0
 
 ### Minor Changes

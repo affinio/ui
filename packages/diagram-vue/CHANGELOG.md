@@ -1,5 +1,11 @@
 # @affino/diagram-vue
 
+## 0.41.0
+
+### Minor Changes
+
+- Exposed Core's `portSelectionBehavior` through `useDiagramPointerController()` and updated the workspace dependency to `@affino/diagram-core` 0.43.0.
+
 ## 0.40.0
 
 ### Minor Changes

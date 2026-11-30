@@ -120,6 +120,7 @@ const diagram = useDiagramEngine(initialScene)
 const selection = useDiagramSelection(diagram)
 const viewport = useDiagramViewport(diagram, { element: stageRef })
 const pointer = useDiagramPointerController(diagram, {
+  portSelectionBehavior: "port",
   snap: { endpointMode: "reattach", ortho: false },
   toWorldPoint,
   setPointerCapture: (event) => (event.currentTarget as Element | null)?.setPointerCapture?.(event.pointerId),
@@ -142,6 +143,10 @@ onBeforeUnmount(() => window.removeEventListener("keyup", handleStageKeyup))
 const selectedLabel = computed(() => {
   const id = selection.selection.value.primaryId
   return id ? id.replace(/-/g, " ") : "none"
+})
+const selectedPort = computed(() => {
+  const id = selection.selection.value.primaryId
+  return id ? diagram.scene.value.entities.portsById.get(id) ?? null : null
 })
 const revision = computed(() => diagram.scene.value.revision)
 const visibleCount = computed(() => visible.projection.value.ids.length)
@@ -885,6 +890,12 @@ function clamp(value: number, min: number, max: number): number {
           <dt>Revision</dt>
           <dd>{{ revision }}</dd>
         </div>
+        <template v-if="selectedPort">
+          <div><dt>Port host</dt><dd>{{ selectedPort.hostId ?? selectedPort.nodeId }}</dd></div>
+          <div><dt>Port direction</dt><dd>{{ selectedPort.direction ?? "legacy" }}</dd></div>
+          <div><dt>Port anchor</dt><dd>{{ JSON.stringify(selectedPort.anchor ?? { kind: "local", x: selectedPort.x, y: selectedPort.y }) }}</dd></div>
+          <div v-if="selectedPort.metadata"><dt>Port metadata</dt><dd>{{ JSON.stringify(selectedPort.metadata) }}</dd></div>
+        </template>
       </dl>
     </aside>
 

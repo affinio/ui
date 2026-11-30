@@ -46,6 +46,7 @@ export type DiagramPointerControllerOptions = Readonly<{
   setPointerCapture?: (event: PointerEvent) => void
   releasePointerCapture?: (event: PointerEvent) => void
   snap?: DiagramInteractionSnapOptions
+  portSelectionBehavior?: "host" | "port"
   viewportConstraints?: DiagramViewportConstraints
 }>
 
@@ -53,6 +54,7 @@ export function useDiagramPointerController(controller: DiagramEngineController,
   let refresh = () => {}
   const interaction = createDiagramInteractionController(controller.engine, {
     snap: options.snap,
+    portSelectionBehavior: options.portSelectionBehavior,
     viewportConstraints: options.viewportConstraints,
     scheduleFrame: (callback) => {
       const schedule = typeof globalThis.requestAnimationFrame === "function"

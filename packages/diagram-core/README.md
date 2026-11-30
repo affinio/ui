@@ -602,6 +602,8 @@ const matches = engine.queryEntities({
 
 Pointer adapters can use additive, toggle, and replace selection modes. Marquee selection uses strict containment by default; pass `marqueeMode: "intersect"` only when partially intersecting objects should be selected.
 
+Clicking a port in select mode selects its host by default and allows dragging the host. Set `portSelectionBehavior: "port"` in `createDiagramInteractionController()` to select the port ID directly; this click does not start a host drag. Shift-click adds or toggles the port in the current selection.
+
 ```ts
 engine.dispatch({ type: "setSelection", selection: { ids: ["n1"], primaryId: "n1" }, mode: "replace" })
 engine.dispatch({ type: "setSelection", selection: { ids: ["n2"], primaryId: "n2" }, mode: "add" })
