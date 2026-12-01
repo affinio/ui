@@ -2713,7 +2713,6 @@ function createRotatePatch(state: InternalState, entries: ReadonlyArray<DiagramR
     next.set(entry.id, { ...entity, x: entity.x + dx, y: entity.y + dy, rotation })
   }
   if (!next.size) return null
-  const rotationPatch = createRotatePatchUnchecked([...next.values()], [...previous.values()])
   const entities = {
     nodesById: new Map(state.entities.nodesById), edgesById: new Map(state.entities.edgesById), textsById: new Map(state.entities.textsById),
     shapesById: new Map(state.entities.shapesById), portsById: new Map(state.entities.portsById), junctionsById: new Map(state.entities.junctionsById), groupsById: new Map(state.entities.groupsById), tablesById: new Map(state.entities.tablesById),
@@ -2726,6 +2725,45 @@ function createRotatePatch(state: InternalState, entries: ReadonlyArray<DiagramR
     else if (entity.kind === "table") entities.tablesById.set(entity.id, entity)
     else if (entity.kind === "group") entities.groupsById.set(entity.id, entity)
   }
+  const parentByChild = new Map<DiagramId, DiagramId>()
+  for (const group of state.entities.groupsById.values()) for (const childId of group.childIds) parentByChild.set(childId, group.id)
+  const ancestors = new Set<DiagramId>()
+  for (const id of next.keys()) {
+    let parentId = parentByChild.get(id)
+    while (parentId) {
+      ancestors.add(parentId)
+      parentId = parentByChild.get(parentId)
+    }
+  }
+  const ancestorDepth = (id: DiagramId): number => {
+    let depth = 0, parentId = parentByChild.get(id)
+    while (parentId) { depth += 1; parentId = parentByChild.get(parentId) }
+    return depth
+  }
+  const originalAncestorTransforms = new Map([...ancestors].map((id) => [id, resolveWorldEntityTransform(id, state.entities)]))
+  for (const groupId of [...ancestors].sort((a, b) => ancestorDepth(a) - ancestorDepth(b))) {
+    const before = originalAncestorTransforms.get(groupId)
+    const group = entities.groupsById.get(groupId)
+    if (!before || !group || (group.x === undefined && group.y === undefined)) continue
+    const after = resolveWorldEntityTransform(groupId, entities)
+    const delta = { x: before.e - after.e, y: before.f - after.f }
+    if (Math.abs(delta.x) < 1e-9 && Math.abs(delta.y) < 1e-9) continue
+    const parentId = parentByChild.get(groupId)
+    const parentTransform = parentId ? resolveWorldEntityTransform(parentId, entities) : null
+    const inverse = parentTransform ? invertDiagramAffine(parentTransform) : null
+    let localDelta = delta
+    if (inverse) {
+      const origin = transformDiagramPoint(inverse, { x: 0, y: 0 })
+      const endpoint = transformDiagramPoint(inverse, delta)
+      localDelta = { x: endpoint.x - origin.x, y: endpoint.y - origin.y }
+    }
+    const previousGroup = state.entities.groupsById.get(groupId)!
+    const correctedGroup = { ...group, x: (group.x ?? 0) + localDelta.x, y: (group.y ?? 0) + localDelta.y }
+    previous.set(groupId, previousGroup)
+    next.set(groupId, correctedGroup)
+    entities.groupsById.set(groupId, correctedGroup)
+  }
+  const rotationPatch = createRotatePatchUnchecked([...next.values()], [...previous.values()])
   const previousPorts = new Map<DiagramId, DiagramPort>()
   const nextPorts = new Map<DiagramId, DiagramPort>()
   for (const entry of entries) {

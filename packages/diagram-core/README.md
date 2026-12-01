@@ -43,7 +43,7 @@ const boundedEngine = createDiagramEngine({}, { history: { maxEntries: 200 } })
 
 ### Editing inside a group
 
-`createDiagramInteractionController()` exposes transient group navigation through `getActiveGroupId()`, `setActiveGroup(id | null)`, `enterGroup(id)`, and `exitGroup()`. With an active group, Core scopes hit testing, clicks, Shift-clicks, and marquee selection to its immediate children. A nested group remains a single selectable child and can be entered as the next scope. Scope changes are UI state and do not add document history. Without an active group, existing group selection behavior is unchanged.
+`createDiagramInteractionController()` exposes transient group navigation through `getActiveGroupId()`, `setActiveGroup(id | null)`, `enterGroup(id)`, and `exitGroup()`. With an active group, Core scopes hit testing, clicks, Shift-clicks, and marquee selection to its immediate children. A nested group remains a single selectable child and can be entered as the next scope. Move, resize, and rotation preserve ancestor group transforms while editing nested children. Scope changes are UI state and do not add document history. Without an active group, existing group selection behavior is unchanged.
 
 ```ts
 const interaction = createDiagramInteractionController(engine)
