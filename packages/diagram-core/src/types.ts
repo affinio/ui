@@ -480,6 +480,8 @@ export type DiagramJunctionRenderGeometry = Readonly<{ id: DiagramId; hostEdgeId
 
 export type DiagramHitTestOptions = Readonly<{
   kinds?: ReadonlyArray<DiagramHitKind>
+  /** Restrict hits to these IDs. Useful for scoped editing without consumer-side hit testing. */
+  includeIds?: ReadonlySet<DiagramId>
   radius?: number
 }>
 
@@ -709,6 +711,7 @@ export type DiagramMarqueeMode = "intersect" | "contain"
 export type DiagramInteractionSnapshot = Readonly<{
   tool: DiagramInteractionTool
   active: boolean
+  activeGroupId: DiagramId | null
   editingLocked: boolean
   previewDelta: DiagramPoint | null
   resizePreview: DiagramResizeEntry | null

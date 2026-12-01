@@ -144,6 +144,16 @@ const textEditor = useDiagramTextEditor(diagram)
 </template>
 ```
 
+`useDiagramPointerController()` exposes `setActiveGroup(id | null)`, `enterGroup(id)`, and `exitGroup()`; the current scope is reactive at `pointer.state.value.activeGroupId`. Enter only the root group or a direct nested child of the current scope. Core keeps click, Shift-click, marquee, and hit testing scoped to immediate children, so the application does not need its own hit-test path. Scope navigation does not add an undo entry.
+
+```ts
+pointer.enterGroup("outer")
+pointer.enterGroup("inner")
+// Edit immediate members of the nested group.
+pointer.exitGroup() // back to outer
+pointer.setActiveGroup(null) // back to the root
+```
+
 `pointer.state.value` mirrors Core snap markers, guides, active angle/axis constraint, numeric input, and connector preview. Use `pointer.getPreviewGeometry(id)` inside a computed render projection (read `pointer.state.value` in the same computed to track preview updates). Core owns snap selection and geometry; Vue only forwards pointer events and exposes the typed state.
 
 For a free line shape, call `pointer.beginLineCreation(id, event)`; render `pointer.state.value.shapeCreationPreview` transiently, then let the same controller commit the shape on pointerup. Use `beginEdgeCreation(id, event, routeOptions)` for drag-to-draw connectors, or `beginEdgePathCreation(id, event, routeOptions)` for click-to-finish connectors. In click-to-finish mode, pointer movement locks the initial direction after 30 CSS pixels and fixes the first leg at that length; a perpendicular deviation of 8 CSS pixels activates the first elbow, and further deliberate perpendicular movement adds right-angle elbows. The thresholds are zoom-aware and Shift holds the current segment axis. A later canvas click confirms the free endpoint; snapping to a port or junction also commits. The options use Core's `DiagramOrthogonalRouteOptions`, including `mode: "auto"`, clearance, terminal directions, and ordered waypoints. The reactive `edgeCreationPreview.path` is the resolved route; Core commits its interior points in that same order. Automatic routes stay derived in Core and reroute after relevant scene edits. Vue only displays the published preview and committed Core geometry. Port capture is stable within the controller's screen-space hold radius. If a document edit changes the target or route between preview and pointerup, Core publishes the refreshed plan with `commitBlocked: "document-changed"` and requires a fresh confirmation; consumers can explain the blocked finish without inspecting Core internals.

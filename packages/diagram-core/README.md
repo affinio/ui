@@ -41,6 +41,21 @@ engine.dispatch({ type: "undo" })
 const boundedEngine = createDiagramEngine({}, { history: { maxEntries: 200 } })
 ```
 
+### Editing inside a group
+
+`createDiagramInteractionController()` exposes transient group navigation through `getActiveGroupId()`, `setActiveGroup(id | null)`, `enterGroup(id)`, and `exitGroup()`. With an active group, Core scopes hit testing, clicks, Shift-clicks, and marquee selection to its immediate children. A nested group remains a single selectable child and can be entered as the next scope. Scope changes are UI state and do not add document history. Without an active group, existing group selection behavior is unchanged.
+
+```ts
+const interaction = createDiagramInteractionController(engine)
+interaction.enterGroup("outer")
+interaction.enterGroup("inner")
+// Select and edit the immediate children of "inner".
+interaction.exitGroup() // return to "outer"
+interaction.setActiveGroup(null) // return to the root scope
+```
+
+`DiagramEngine.hitTest()` also accepts `includeIds` to constrain a Core-owned hit query to an ID set; this supports scoped controllers without consumer-side hit testing.
+
 ### Polygonal regions (orthogonal boolean phase)
 
 See [the region geometry contract and audit](./docs/region-geometry.md) for the existing geometry audit, topology rules, query modes, limitations, and numerical policy.

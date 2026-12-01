@@ -1,5 +1,12 @@
 # @affino/diagram-vue
 
+## 0.42.0
+
+### Minor Changes
+
+- Exposed Core active-group navigation through `useDiagramPointerController()` and made `state.value.activeGroupId` reactive.
+- Updated the workspace dependency to `@affino/diagram-core` 0.44.0.
+
 ## 0.41.0
 
 ### Minor Changes

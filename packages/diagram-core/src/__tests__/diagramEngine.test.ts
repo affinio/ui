@@ -36,6 +36,119 @@ const scene: DiagramSceneInput = {
 }
 
 describe("DiagramEngine", () => {
+  it("enters nested active groups and scopes click, Shift-click, and marquee selection to direct children", () => {
+    const engine = createDiagramEngine({
+      nodes: [
+        { id: "member-a", kind: "node", x: 20, y: 20, width: 30, height: 20, portIds: ["member-port"] },
+        { id: "member-c", kind: "node", x: 100, y: 20, width: 30, height: 20 },
+        { id: "outside", kind: "node", x: 20, y: 20, width: 30, height: 20 },
+      ],
+      shapes: [{ id: "member-b", kind: "shape", shape: "rect", x: 70, y: 20, width: 20, height: 20 }],
+      ports: [{ id: "member-port", kind: "port", nodeId: "member-a", x: 30, y: 10 }],
+    })
+    engine.dispatch({ type: "groupEntities", id: "inner", ids: ["member-a", "member-b"] })
+    engine.dispatch({ type: "groupEntities", id: "outer", ids: ["inner", "member-c"] })
+    engine.dispatch({ type: "rotateEntities", entries: [{ id: "outer", rotation: 15 }, { id: "inner", rotation: 90 }] })
+    const worldBounds = engine.getGeometrySnapshot("member-a")!.bounds
+    const interaction = createDiagramInteractionController(engine, { snap: { enabled: false }, scheduleFrame: (callback) => callback() })
+    expect(interaction.getActiveGroupId()).toBeNull()
+    interaction.pointerDown({ id: 1, point: { x: worldBounds.x + worldBounds.width / 2, y: worldBounds.y + worldBounds.height / 2 } })
+    expect(engine.getScene().selection.ids).toEqual(["outer"])
+    interaction.pointerUp({ id: 1, point: { x: worldBounds.x + worldBounds.width / 2, y: worldBounds.y + worldBounds.height / 2 } })
+    engine.dispatch({ type: "createShape", shape: { id: "overlap-outside", kind: "shape", shape: "rect", x: worldBounds.x, y: worldBounds.y, width: worldBounds.width, height: worldBounds.height } })
+    const historyBeforeNavigation = engine.getDiagnostics().undoDepth
+    expect(interaction.enterGroup("outer")).toBe(true)
+    expect(interaction.enterGroup("inner")).toBe(true)
+    expect(interaction.getSnapshot().activeGroupId).toBe("inner")
+    expect(engine.getDiagnostics().undoDepth).toBe(historyBeforeNavigation)
+
+    const point = { x: worldBounds.x + worldBounds.width / 2, y: worldBounds.y + worldBounds.height / 2 }
+    interaction.pointerDown({ id: 2, point })
+    expect(engine.getScene().selection).toEqual({ ids: ["member-a"], primaryId: "member-a" })
+    interaction.pointerUp({ id: 2, point })
+    const bBounds = engine.getGeometrySnapshot("member-b")!.bounds
+    const bPoint = { x: bBounds.x + bBounds.width / 2, y: bBounds.y + bBounds.height / 2 }
+    interaction.pointerDown({ id: 3, point: bPoint, shiftKey: true })
+    interaction.pointerUp({ id: 3, point: bPoint, shiftKey: true })
+    expect(engine.getScene().selection).toEqual({ ids: ["member-a", "member-b"], primaryId: "member-b" })
+    interaction.pointerDown({ id: 4, point: bPoint, shiftKey: true })
+    interaction.pointerUp({ id: 4, point: bPoint, shiftKey: true })
+    expect(engine.getScene().selection).toEqual({ ids: ["member-a"], primaryId: "member-a" })
+    interaction.pointerDown({ id: 5, point: bPoint, shiftKey: true })
+    interaction.pointerUp({ id: 5, point: bPoint, shiftKey: true })
+    const marqueeBounds = [worldBounds, bBounds].reduce((bounds, next) => ({ x: Math.min(bounds.x, next.x), y: Math.min(bounds.y, next.y), width: Math.max(bounds.x + bounds.width, next.x + next.width) - Math.min(bounds.x, next.x), height: Math.max(bounds.y + bounds.height, next.y + next.height) - Math.min(bounds.y, next.y) }))
+    interaction.pointerDown({ id: 6, point: { x: marqueeBounds.x - 2, y: marqueeBounds.y - 2 } })
+    interaction.pointerMove({ id: 6, point: { x: marqueeBounds.x + marqueeBounds.width + 2, y: marqueeBounds.y + marqueeBounds.height + 2 } })
+    interaction.pointerUp({ id: 6, point: { x: marqueeBounds.x + marqueeBounds.width + 2, y: marqueeBounds.y + marqueeBounds.height + 2 } })
+    expect(engine.getScene().selection.ids).toEqual(["member-a", "member-b"])
+    expect(engine.getScene().selection.ids).not.toContain("outside")
+    expect(engine.getScene().selection.ids).not.toContain("inner")
+    expect(interaction.exitGroup()).toBe(true)
+    expect(interaction.getActiveGroupId()).toBe("outer")
+    expect(interaction.exitGroup()).toBe(true)
+    expect(interaction.getActiveGroupId()).toBeNull()
+    interaction.dispose()
+  })
+
+  it("moves only the selected child inside a rotated active group and retains attached port identity through undo/redo", () => {
+    const engine = createDiagramEngine({
+      nodes: [{ id: "host", kind: "node", x: 20, y: 20, width: 30, height: 20, portIds: ["port"] }, { id: "peer", kind: "node", x: 100, y: 20, width: 30, height: 20 }],
+      ports: [{ id: "port", kind: "port", nodeId: "host", x: 30, y: 10 }],
+    })
+    engine.dispatch({ type: "groupEntities", id: "group", ids: ["host", "peer"] })
+    engine.dispatch({ type: "rotateEntities", entries: [{ id: "group", rotation: 90 }] })
+    const beforeHost = engine.getGeometrySnapshot("host")!.bounds
+    const beforePeer = engine.getGeometrySnapshot("peer")!.bounds
+    const interaction = createDiagramInteractionController(engine, { snap: { enabled: false }, scheduleFrame: (callback) => callback() })
+    expect(interaction.enterGroup("group")).toBe(true)
+    const point = { x: beforeHost.x + beforeHost.width / 2, y: beforeHost.y + beforeHost.height / 2 }
+    const beforeCancelHistory = engine.getDiagnostics().undoDepth
+    interaction.pointerDown({ id: 4, point })
+    interaction.pointerMove({ id: 4, point: { x: point.x + 24, y: point.y + 12 } })
+    expect(interaction.getPreviewGeometry("host")?.bounds.x).toBeCloseTo(beforeHost.x + 24)
+    interaction.cancel()
+    expect(engine.getGeometrySnapshot("host")!.bounds).toEqual(beforeHost)
+    expect(engine.getDiagnostics().undoDepth).toBe(beforeCancelHistory)
+    interaction.pointerDown({ id: 5, point })
+    interaction.pointerMove({ id: 5, point: { x: point.x + 24, y: point.y + 12 } })
+    expect(interaction.getPreviewGeometry("host")?.bounds.x).toBeCloseTo(beforeHost.x + 24)
+    expect(interaction.getPreviewGeometry("peer")?.bounds).toEqual(beforePeer)
+    const previewBounds = interaction.getPreviewGeometry("host")!.bounds
+    interaction.pointerUp({ id: 5, point: { x: point.x + 24, y: point.y + 12 } })
+    expect(engine.getGeometrySnapshot("host")!.bounds).toEqual(previewBounds)
+    expect(engine.getGeometrySnapshot("host")!.bounds.x).toBeCloseTo(beforeHost.x + 24)
+    expect(engine.getGeometrySnapshot("peer")!.bounds).toEqual(beforePeer)
+    expect(engine.getScene().entities.portsById.get("port")).toMatchObject({ id: "port", nodeId: "host" })
+    engine.dispatch({ type: "undo" })
+    expect(engine.getGeometrySnapshot("host")!.bounds).toEqual(beforeHost)
+    expect(engine.getScene().entities.portsById.has("port")).toBe(true)
+    engine.dispatch({ type: "redo" })
+    expect(engine.getGeometrySnapshot("host")!.bounds.x).toBeCloseTo(beforeHost.x + 24)
+    const resizedHost = engine.getScene().entities.nodesById.get("host")!
+    const resizeStart = engine.localToWorld("host", { x: resizedHost.x + resizedHost.width, y: resizedHost.y + resizedHost.height })!
+    const beforeResizeWidth = resizedHost.width
+    expect(interaction.beginResizeHandle("host", "se", { id: 6, point: resizeStart })).toBe(true)
+    interaction.pointerMove({ id: 6, point: { x: resizeStart.x, y: resizeStart.y + 10 } })
+    expect(interaction.getSnapshot().resizePreview?.width).toBeCloseTo(beforeResizeWidth + 10)
+    interaction.cancel()
+    expect(engine.getScene().entities.nodesById.get("host")?.width).toBe(beforeResizeWidth)
+    expect(interaction.beginResizeHandle("host", "se", { id: 7, point: resizeStart })).toBe(true)
+    interaction.pointerMove({ id: 7, point: { x: resizeStart.x, y: resizeStart.y + 10 } })
+    interaction.pointerUp({ id: 7, point: { x: resizeStart.x, y: resizeStart.y + 10 } })
+    expect(engine.getScene().entities.nodesById.get("host")?.width).toBeCloseTo(beforeResizeWidth + 10)
+    expect(engine.dispatch({ type: "rotateEntities", entries: [{ id: "host", rotation: 90 }] }).changed).toBe(true)
+    expect(engine.getScene().entities.nodesById.get("host")?.rotation).toBe(90)
+    expect(engine.getScene().entities.groupsById.get("group")?.childIds).toEqual(["host", "peer"])
+    expect(engine.getScene().entities.portsById.get("port")).toMatchObject({ id: "port", nodeId: "host" })
+    engine.dispatch({ type: "undo" })
+    expect(engine.getScene().entities.nodesById.get("host")?.rotation).not.toBe(90)
+    engine.dispatch({ type: "redo" })
+    expect(engine.getScene().entities.nodesById.get("host")?.rotation).toBe(90)
+    engine.dispatch({ type: "deleteEntities", ids: ["group"] })
+    expect(interaction.getActiveGroupId()).toBeNull()
+    interaction.dispose()
+  })
+
   it("resolves adaptive physical ruler ticks across negative coordinates and configured origins", async () => {
     const { resolveDiagramRulerTicks } = await import("..")
     const ticks = resolveDiagramRulerTicks({ start: -20, end: 20, zoom: 1, unit: "px", origin: 0, targetTickPx: 10 })

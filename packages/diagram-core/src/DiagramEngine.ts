@@ -476,12 +476,14 @@ export class DiagramEngine {
     this.ensureIndexes()
     const radius = options.radius ?? 0
     const kinds = options.kinds ? new Set<import("./types.js").DiagramHitKind>(options.kinds) : null
+    const includeIds = options.includeIds
     const rect = { x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2 }
     const renderOrder = this.createOrderIndex()
     const candidates = this.spatialIndex.queryHit(rect).sort((a, b) => (renderOrder.get(b) ?? 0) - (renderOrder.get(a) ?? 0))
     let best: DiagramHit | null = null
     let bestOrder = -1
     for (const id of candidates) {
+      if (includeIds && !includeIds.has(id)) continue
       const geometry = this.getGeometry(id)
       if (!geometry || (kinds && !kinds.has(geometry.kind))) {
         continue

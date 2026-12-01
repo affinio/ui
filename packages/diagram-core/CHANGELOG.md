@@ -1,5 +1,12 @@
 # @affino/diagram-core
 
+## 0.44.0
+
+### Minor Changes
+
+- Added transient active-group navigation to the interaction controller. Selection and marquee operations are scoped to immediate group children while editing; move and resize gestures inside transformed groups preserve preview and committed world geometry.
+- Added `includeIds` to `hitTest()` options for controller-owned scoped hit testing.
+
 ## 0.43.0
 
 ### Minor Changes

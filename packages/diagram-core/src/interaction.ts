@@ -1,6 +1,7 @@
 import { createEntityGeometry, diagramPortHostId, inflateRect, invertDiagramAffine, isValidDiagramPortAnchor, normalizeOrthogonalRoute, pointAtRouteFraction, rectFromPoints as boundsFromPoints, rectIntersects, resolveEdgePath, resolveEndpoint, resolveManualOrthogonalPath, resolvePortPoint, resolvePortWorldDirection, resolveWorldEntityTransform, routeOrthogonalConnector, transformDiagramPoint } from "./geometry.js"
 import { pathContourBoundsPoints } from "./pathOperations.js"
 import { clampViewportToBounds } from "./viewport.js"
+import { createDiagramEngine } from "./DiagramEngine.js"
 import { cloneDiagramMetadata, isValidDiagramMetadata } from "./metadata.js"
 import { transformPathContour, translatePathContour } from "./pathOperations.js"
 import type { DiagramEngine } from "./DiagramEngine.js"
@@ -23,6 +24,7 @@ export type DiagramInteractionOptions = Readonly<{
 
 export class DiagramInteractionController {
   private tool: DiagramInteractionTool = "select"
+  private activeGroupId: DiagramId | null = null
   private activePointer: DiagramPointerEvent | null = null
   private startPoint: DiagramPoint | null = null
   private latestPoint: DiagramPoint | null = null
@@ -132,6 +134,44 @@ export class DiagramInteractionController {
     this.tool = tool
   }
 
+  getActiveGroupId(): DiagramId | null {
+    return this.synchronizeActiveGroup()
+  }
+
+  setActiveGroup(id: DiagramId | null): boolean {
+    if (id !== null && !this.engine.getScene().entities.groupsById.has(id)) return false
+    if (id !== this.activeGroupId) this.cancel()
+    this.activeGroupId = id
+    if (id) {
+      const selection = this.engine.getScene().selection
+      const scopeSelectionId = (selectedId: DiagramId): DiagramId | null => {
+        const childId = this.getActiveGroupChildFor(selectedId, id)
+        return childId && this.engine.getScene().entities.portsById.has(selectedId) ? selectedId : childId
+      }
+      const ids = [...new Set(selection.ids.map(scopeSelectionId).filter((selectedId): selectedId is DiagramId => selectedId !== null))]
+      const primary = selection.primaryId ? scopeSelectionId(selection.primaryId) : null
+      if (ids.length !== selection.ids.length || ids.some((selectedId, index) => selectedId !== selection.ids[index])) {
+        this.engine.dispatch({ type: "setSelection", selection: { ids, primaryId: primary && ids.includes(primary) ? primary : ids[0] ?? null } })
+      }
+    }
+    return true
+  }
+
+  enterGroup(id: DiagramId): boolean {
+    const scene = this.engine.getScene()
+    const group = scene.entities.groupsById.get(id)
+    if (!group) return false
+    const parent = this.findParentGroupId(id)
+    if (parent !== this.getActiveGroupId()) return false
+    return this.setActiveGroup(group.id)
+  }
+
+  exitGroup(): boolean {
+    const id = this.getActiveGroupId()
+    if (!id) return false
+    return this.setActiveGroup(this.findParentGroupId(id))
+  }
+
   pointerDown(event: DiagramPointerEvent): void {
     if (this.engine.isEditingLocked()) return
     if (this.tool === "create-port" && this.portCreationId) {
@@ -194,24 +234,47 @@ export class DiagramInteractionController {
     this.snapGuides = Object.freeze([])
     this.snapResult = null
     if (this.tool === "select") {
-      const hit = this.engine.hitTest(event.point, { radius: 2 })
+      const activeGroupId = this.getActiveGroupId()
+      const hit = this.engine.hitTest(event.point, { radius: 2, ...(activeGroupId ? { includeIds: this.getActiveGroupHitIds(activeGroupId) } : {}) })
       if (hit) {
         let targetId = hit.id
         const selectPort = hit.kind === "port" && this.portSelectionBehavior === "port"
+        const scene = this.engine.getScene()
         if (hit.kind === "port") {
-          if (!selectPort) {
-            const port = this.engine.getScene().entities.portsById.get(hit.id)
-            targetId = port ? diagramPortHostId(port) : ""
+          const port = scene.entities.portsById.get(hit.id)
+          const hostId = port ? diagramPortHostId(port) : ""
+          if (activeGroupId) {
+            const scopedHostId = hostId ? this.getActiveGroupChildFor(hostId, activeGroupId) : null
+            if (!scopedHostId) return
+            if (!selectPort) targetId = scopedHostId
+          } else if (!selectPort) {
+            targetId = hostId
             if (!targetId || !this.engine.canMove([targetId])) {
               this.tool = "select"
               return
             }
           }
         }
-        const ownerGroup = selectPort ? undefined : [...this.engine.getScene().entities.groupsById.values()].find((group) => group.childIds.includes(targetId))
-        if (ownerGroup) targetId = ownerGroup.id
-        const selection = this.engine.getScene().selection
-        if (event.shiftKey) {
+        if (activeGroupId && !selectPort) {
+          const scopedTargetId = this.getActiveGroupChildFor(targetId, activeGroupId)
+          if (!scopedTargetId) return
+          targetId = scopedTargetId
+        } else {
+          const ownerGroup = selectPort ? undefined : [...scene.entities.groupsById.values()].find((group) => group.childIds.includes(targetId))
+          if (ownerGroup) targetId = ownerGroup.id
+        }
+        const selection = scene.selection
+        if (activeGroupId) {
+          const scopedIds = [...new Set(selection.ids.filter((id) => this.getActiveGroupChildFor(id, activeGroupId) !== null))]
+          if (event.shiftKey) {
+            const ids = scopedIds.includes(targetId) ? scopedIds.filter((id) => id !== targetId) : [...scopedIds, targetId]
+            this.engine.dispatch({ type: "setSelection", selection: { ids, primaryId: ids.includes(targetId) ? targetId : ids[ids.length - 1] ?? null } })
+          } else if (!scopedIds.includes(targetId)) {
+            this.engine.dispatch({ type: "setSelection", selection: { ids: [targetId], primaryId: targetId } })
+          } else if (scopedIds.length !== selection.ids.length) {
+            this.engine.dispatch({ type: "setSelection", selection: { ids: scopedIds, primaryId: targetId } })
+          }
+        } else if (event.shiftKey) {
           this.engine.dispatch({ type: "setSelection", selection: { ids: [targetId], primaryId: targetId }, mode: "toggle" })
         } else if (!selection.ids.includes(targetId)) {
           this.engine.dispatch({ type: "setSelection", selection: { ids: [targetId], primaryId: targetId } })
@@ -905,7 +968,16 @@ export class DiagramInteractionController {
       const selection = this.engine.getScene().selection
       const historyKey = `drag:${selection.primaryId ?? "selection"}:${++this.gestureHistoryId}`
       const strictSize = this.strictGridSize()
-      if (strictSize && this.previewDeltasById.size) {
+      const activeGroupId = this.getActiveGroupId()
+      if (activeGroupId) {
+        const commands: DiagramCommand[] = []
+        if (this.previewDeltasById.size) commands.push(...[...this.previewDeltasById]
+          .filter(([, delta]) => delta.x !== 0 || delta.y !== 0)
+          .map(([id, delta]): DiagramCommand => ({ type: "moveEntities", ids: [id], delta: this.worldDeltaToActiveGroupLocal(activeGroupId, delta), historyKey })))
+        else commands.push({ type: "moveEntities", ids: this.dragSelectionIds, delta: this.worldDeltaToActiveGroupLocal(activeGroupId, this.previewDelta), historyKey })
+        this.stabilizeActiveGroupTransforms(commands, activeGroupId)
+        if (commands.length) this.engine.dispatchBatch(commands)
+      } else if (strictSize && this.previewDeltasById.size) {
         const snap = { gridSize: strictSize, strictGrid: true }
         const commands: DiagramCommand[] = [...this.previewDeltasById]
           .filter(([, delta]) => delta.x !== 0 || delta.y !== 0)
@@ -923,7 +995,13 @@ export class DiagramInteractionController {
     }
     if (this.tool === "resize-selection" && this.resizePreviewEntries.length) {
       const gridSize = this.strictGridSize()
-      this.engine.dispatch({ type: "resizeEntities", entries: this.resizePreviewEntries, ...(gridSize && !this.latestAltKey ? { snap: { gridSize, strictGrid: true } } : {}), historyKey: `resize:${this.resizePreview?.id ?? "selection"}:${++this.gestureHistoryId}` })
+      const command: DiagramCommand = { type: "resizeEntities", entries: this.resizePreviewEntries, ...(gridSize && !this.latestAltKey ? { snap: { gridSize, strictGrid: true } } : {}), historyKey: `resize:${this.resizePreview?.id ?? "selection"}:${++this.gestureHistoryId}` }
+      const activeGroupId = this.getActiveGroupId()
+      if (activeGroupId) {
+        const commands = [command]
+        this.stabilizeActiveGroupTransforms(commands, activeGroupId)
+        this.engine.dispatchBatch(commands)
+      } else this.engine.dispatch(command)
       this.commitCount += 1
     }
     if (this.tool === "drag-edge-segment" && this.edgeSegmentDrag) {
@@ -997,7 +1075,16 @@ export class DiagramInteractionController {
     }
     if (this.tool === "marquee" && this.marquee) {
       const ids = this.getMarqueeSelectionIds(this.marquee)
-      this.engine.dispatch({ type: "setSelection", selection: { ids, primaryId: ids[0] ?? null }, mode: this.activePointer.shiftKey ? "add" : "replace" })
+      const activeGroupId = this.getActiveGroupId()
+      if (activeGroupId && this.activePointer.shiftKey) {
+        const existing = this.engine.getScene().selection.ids
+          .map((id) => this.getActiveGroupChildFor(id, activeGroupId))
+          .filter((id): id is DiagramId => id !== null)
+        const merged = [...new Set([...existing, ...ids])]
+        this.engine.dispatch({ type: "setSelection", selection: { ids: merged, primaryId: merged[0] ?? null } })
+      } else {
+        this.engine.dispatch({ type: "setSelection", selection: { ids, primaryId: ids[0] ?? null }, mode: this.activePointer.shiftKey ? "add" : "replace" })
+      }
       this.commitCount += 1
     }
     this.clearGesture()
@@ -1218,6 +1305,7 @@ export class DiagramInteractionController {
   }
 
   getSnapshot(): DiagramInteractionSnapshot {
+    const activeGroupId = this.getActiveGroupId()
     const hasPreview = this.previewDelta !== null || this.resizePreviewEntries.length > 0 || this.edgeEndpointPreview !== null || this.edgeSegmentPreview !== null || this.edgeCreationPreview !== null || this.lineCreationPreview !== null || this.pathCreationId !== null || this.bezierCreationId !== null || this.bezierHandlePreview !== null || this.pathVertexPreview !== null || this.portCreationPreview !== null || this.portAnchorEditPreview !== null
     const endpointOrigin = this.edgeEndpointOppositeStart ?? (this.tool === "connect-edge" || this.tool === "draw-line" ? this.startPoint : null)
     const endpointAngle = (this.tool === "drag-edge-endpoint" || this.tool === "connect-edge" || this.tool === "draw-line") && endpointOrigin && this.latestPoint
@@ -1237,6 +1325,7 @@ export class DiagramInteractionController {
     return {
       tool: this.tool,
       active: this.activePointer !== null || this.pathCreationId !== null || this.bezierCreationId !== null || this.edgeCreationId !== null,
+      activeGroupId,
       editingLocked: this.engine.isEditingLocked(),
       previewDelta: this.previewDelta,
       resizePreview: this.resizePreview,
@@ -2437,7 +2526,14 @@ export class DiagramInteractionController {
     if (!this.resizeOwnerId || !this.resizeHandle || !this.resizeStartBounds) return null
     const bounds = this.resizeStartBounds
     const geometry = this.engine.getGeometrySnapshot(this.resizeOwnerId)
-    let localDelta = rotateDelta(delta, -this.resizeStartRotation)
+    const parentInverse = geometry?.parentTransform ? invertDiagramAffine(geometry.parentTransform) : null
+    let parentDelta = delta
+    if (parentInverse) {
+      const origin = transformDiagramPoint(parentInverse, { x: 0, y: 0 })
+      const endpoint = transformDiagramPoint(parentInverse, delta)
+      parentDelta = { x: endpoint.x - origin.x, y: endpoint.y - origin.y }
+    }
+    let localDelta = rotateDelta(parentDelta, -this.resizeStartRotation)
     if (geometry?.flipX) localDelta = { ...localDelta, x: -localDelta.x }
     if (geometry?.flipY) localDelta = { ...localDelta, y: -localDelta.y }
     const minSize = this.minimumResizeSize([this.resizeOwnerId], bounds)
@@ -2708,6 +2804,17 @@ export class DiagramInteractionController {
   private getMarqueeSelectionIds(rect: DiagramRect): DiagramId[] {
     const visible = new Set(this.engine.queryVisible(rect))
     const scene = this.engine.getScene()
+    const activeGroupId = this.getActiveGroupId()
+    if (activeGroupId) {
+      const group = scene.entities.groupsById.get(activeGroupId)
+      if (!group) return []
+      return group.childIds.filter((id) => {
+        if (!visible.has(id)) return false
+        if (this.marqueeMode === "intersect") return true
+        const geometry = createEntityGeometry(id, scene.entities)
+        return geometry ? rectContainsRect(rect, geometry.bounds) : false
+      })
+    }
     const groupedChildren = new Set([...scene.entities.groupsById.values()].flatMap((group) => group.childIds))
     return [
       ...scene.order.groupIds,
@@ -2723,6 +2830,90 @@ export class DiagramInteractionController {
       const geometry = createEntityGeometry(id, scene.entities)
       return geometry ? rectContainsRect(rect, geometry.bounds) : false
     })
+  }
+
+  private synchronizeActiveGroup(): DiagramId | null {
+    if (this.activeGroupId && !this.engine.getScene().entities.groupsById.has(this.activeGroupId)) this.activeGroupId = null
+    return this.activeGroupId
+  }
+
+  private worldDeltaToActiveGroupLocal(groupId: DiagramId, delta: DiagramPoint): DiagramPoint {
+    const transform = this.engine.resolveWorldTransform(groupId)
+    const inverse = transform ? invertDiagramAffine(transform) : null
+    if (!inverse) return delta
+    const origin = transformDiagramPoint(inverse, { x: 0, y: 0 })
+    const endpoint = transformDiagramPoint(inverse, delta)
+    return { x: endpoint.x - origin.x, y: endpoint.y - origin.y }
+  }
+
+  private stabilizeActiveGroupTransforms(commands: DiagramCommand[], activeGroupId: DiagramId): void {
+    const chain: DiagramId[] = []
+    let current: DiagramId | null = activeGroupId
+    while (current) {
+      chain.push(current)
+      current = this.findParentGroupId(current)
+    }
+    const originalTransforms = new Map(chain.map((id) => [id, this.engine.resolveWorldTransform(id)]))
+    for (const groupId of chain.reverse()) {
+      const original = originalTransforms.get(groupId)
+      if (!original || (Math.abs(original.b) < 1e-10 && Math.abs(original.c) < 1e-10 && Math.abs(original.a - 1) < 1e-10 && Math.abs(original.d - 1) < 1e-10)) continue
+      const candidate = this.engine.previewBatch(commands)
+      if (!candidate.ok || !candidate.scene) {
+        commands.length = 0
+        return
+      }
+      const candidateEngine = createDiagramEngine(candidate.scene)
+      const next = candidateEngine.resolveWorldTransform(groupId)
+      if (!next) continue
+      const worldDelta = { x: original.e - next.e, y: original.f - next.f }
+      if (Math.abs(worldDelta.x) < 1e-9 && Math.abs(worldDelta.y) < 1e-9) continue
+      const parentId = this.findParentGroupId(groupId)
+      const parentTransform = parentId ? candidateEngine.resolveWorldTransform(parentId) : null
+      const parentInverse = parentTransform ? invertDiagramAffine(parentTransform) : null
+      const correction = parentInverse ? (() => {
+        const origin = transformDiagramPoint(parentInverse, { x: 0, y: 0 })
+        const endpoint = transformDiagramPoint(parentInverse, worldDelta)
+        return { x: endpoint.x - origin.x, y: endpoint.y - origin.y }
+      })() : worldDelta
+      commands.push({ type: "moveEntities", ids: [groupId], delta: correction })
+    }
+  }
+
+  private findParentGroupId(id: DiagramId): DiagramId | null {
+    return [...this.engine.getScene().entities.groupsById.values()].find((group) => group.childIds.includes(id))?.id ?? null
+  }
+
+  private getActiveGroupChildFor(id: DiagramId, activeGroupId: DiagramId): DiagramId | null {
+    const entities = this.engine.getScene().entities
+    const group = entities.groupsById.get(activeGroupId)
+    if (!group) return null
+    let candidate = entities.portsById.has(id) ? diagramPortHostId(entities.portsById.get(id)!) : id
+    const visited = new Set<DiagramId>()
+    while (!visited.has(candidate)) {
+      visited.add(candidate)
+      if (group.childIds.includes(candidate)) return candidate
+      const parent = [...entities.groupsById.values()].find((entry) => entry.childIds.includes(candidate))
+      if (!parent) return null
+      candidate = parent.id
+    }
+    return null
+  }
+
+  private getActiveGroupHitIds(activeGroupId: DiagramId): ReadonlySet<DiagramId> {
+    const entities = this.engine.getScene().entities
+    const included = new Set<DiagramId>()
+    const visit = (id: DiagramId) => {
+      if (included.has(id)) return
+      included.add(id)
+      const group = entities.groupsById.get(id)
+      if (group) for (const childId of group.childIds) visit(childId)
+    }
+    visit(activeGroupId)
+    for (const port of entities.portsById.values()) {
+      if (included.has(diagramPortHostId(port))) included.add(port.id)
+    }
+    included.delete(activeGroupId)
+    return included
   }
 
   private getBezierCreationPreview(): DiagramBezierCreationPreview | null {

@@ -8,6 +8,9 @@ export type DiagramPointerController = Readonly<{
   state: ShallowRef<DiagramInteractionSnapshot>
   getPreviewGeometry: (id: string) => ReturnType<DiagramInteractionController["getPreviewGeometry"]>
   setTool: (tool: DiagramInteractionTool) => void
+  setActiveGroup: (id: DiagramId | null) => boolean
+  enterGroup: (id: DiagramId) => boolean
+  exitGroup: () => boolean
   setDynamicInput: (values: Partial<DiagramDynamicInputState>) => boolean
   confirmDynamicInput: () => boolean
   cancelDynamicInput: () => void
@@ -81,6 +84,7 @@ export function useDiagramPointerController(controller: DiagramEngineController,
     state.value = next
   }
   const editingLockSubscription = controller.engine.subscribeEditingLock(() => refresh())
+  const sceneSubscription = controller.engine.subscribe(() => refresh())
   const toEvent = (event: PointerEvent) => ({ id: event.pointerId, point: toWorldPoint(event, options.toWorldPoint), shiftKey: event.shiftKey, altKey: event.altKey, clickCount: event.detail })
   const api: DiagramPointerController = {
     interaction,
@@ -90,6 +94,9 @@ export function useDiagramPointerController(controller: DiagramEngineController,
       interaction.setTool(tool)
       refresh()
     },
+    setActiveGroup: (id) => { const accepted = interaction.setActiveGroup(id); refresh(); return accepted },
+    enterGroup: (id) => { const accepted = interaction.enterGroup(id); refresh(); return accepted },
+    exitGroup: () => { const accepted = interaction.exitGroup(); refresh(); return accepted },
     setDynamicInput: (values) => {
       const accepted = interaction.setDynamicInput(values)
       refresh()
@@ -209,6 +216,7 @@ export function useDiagramPointerController(controller: DiagramEngineController,
       disposed = true
       interaction.dispose()
       editingLockSubscription.unsubscribe()
+      sceneSubscription.unsubscribe()
       refresh()
     },
   }
@@ -225,6 +233,7 @@ function isTextEntryTarget(target: EventTarget | null): boolean {
 
 function sameSnapshot(previous: DiagramInteractionSnapshot, next: DiagramInteractionSnapshot): boolean {
   return previous.tool === next.tool
+    && previous.activeGroupId === next.activeGroupId
     && previous.active === next.active
     && previous.editingLocked === next.editingLocked
     && previous.previewDelta === next.previewDelta

@@ -42,6 +42,37 @@ describe("diagram-vue", () => {
     controller.dispose()
   })
 
+  it("exposes reactive active-group navigation and resets it when the active group is deleted", () => {
+    const diagram = useDiagramEngine({
+      nodes: [
+        { id: "a", kind: "node", x: 0, y: 0, width: 30, height: 20 },
+        { id: "b", kind: "node", x: 40, y: 0, width: 30, height: 20 },
+        { id: "c", kind: "node", x: 100, y: 0, width: 30, height: 20 },
+      ],
+    })
+    diagram.dispatch({ type: "groupEntities", id: "inner", ids: ["a", "b"] })
+    diagram.dispatch({ type: "groupEntities", id: "outer", ids: ["inner", "c"] })
+    const pointer = useDiagramPointerController(diagram)
+    const historyBeforeNavigation = diagram.engine.getDiagnostics().undoDepth
+    const documentRevisionBeforeNavigation = diagram.engine.getDocumentRevision()
+    expect(pointer.enterGroup("outer")).toBe(true)
+    expect(pointer.state.value.activeGroupId).toBe("outer")
+    expect(pointer.enterGroup("inner")).toBe(true)
+    expect(pointer.state.value.activeGroupId).toBe("inner")
+    expect(pointer.exitGroup()).toBe(true)
+    expect(pointer.state.value.activeGroupId).toBe("outer")
+    expect(pointer.exitGroup()).toBe(true)
+    expect(pointer.state.value.activeGroupId).toBeNull()
+    expect(diagram.engine.getDiagnostics().undoDepth).toBe(historyBeforeNavigation)
+    expect(diagram.engine.getDocumentRevision()).toBe(documentRevisionBeforeNavigation)
+    expect(pointer.enterGroup("outer")).toBe(true)
+    expect(pointer.enterGroup("inner")).toBe(true)
+    diagram.dispatch({ type: "deleteEntities", ids: ["inner"] })
+    expect(pointer.state.value.activeGroupId).toBeNull()
+    pointer.dispose()
+    diagram.dispose()
+  })
+
   it("labels every adaptive ruler tick on request and keeps the default sparse labels", async () => {
     const viewports = [
       { width: 320, zoom: 1 },
